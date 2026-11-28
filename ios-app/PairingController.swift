@@ -196,6 +196,17 @@ final class PairingController {
         // Capture plain values before leaving the main actor; Engine/connection
         // are not Sendable, but the C calls below are safe off the main thread.
         let ip = engine.deviceHost
+
+        // DIAG: RPPairing listener vs lockdownd — which one actually answers?
+        // probe code: 0=answered the RPPairing handshake, 1=refused,
+        // 2=took-but-silent, 3=silent, 4=failed. 49152 is remotepairingd, 62078 lockdownd.
+        for port: UInt16 in [49152, 62078] {
+            var summary: UnsafeMutablePointer<CChar>?
+            let code = ip.withCString { si_probe_pairing_port($0, port, &summary) }
+            defer { si_string_free(summary) }
+            let said = summary.map { String(cString: $0) } ?? "?"
+            engine.log("DIAG[\(ip):\(port)] probe code=\(code) \(said)")
+        }
         let outPath = Self.pairingFilePath()
         let hostID = CompositePairingFile.hostID
         let systemBUID = CompositePairingFile.systemBUID

@@ -129,13 +129,23 @@ final class DeviceConnection {
         enum Stage {
             /// Opening the TCP connection to lockdownd's port.
             case connect
+            /// `lockdownd_new`: the first query on an already-open TCP socket.
+            case new
             /// The `Pair` exchange on a connection that was open.
             case pair
+
+            var label: String {
+                switch self {
+                case .connect: return "TCP connect"
+                case .new: return "lockdownd_new/first query"
+                case .pair: return "Pair request"
+                }
+            }
         }
 
         let stage: Stage
         let underlying: FFIError
-        var description: String { underlying.description }
+        var description: String { "[\(stage.label)] \(underlying.description)" }
 
         /// idevice's code for `UserDeniedPairing`, sent when “Don't Trust” is
         /// tapped (`IdeviceError::code`).
@@ -962,16 +972,22 @@ final class DeviceConnection {
             }
         }
         if let error = ffiError(connectError, "couldn't reach lockdownd at \(host):\(Self.lockdownPort)") {
+            Engine.shared.log("DIAG[\(host)] step1 TCP connect FAILED: \(error)")
             throw LockdownPairError(stage: .connect, underlying: error)
         }
         guard let device else { throw fail("lockdown socket handle was null") }
+        Engine.shared.log("DIAG[\(host)] step1 TCP connect OK → lockdownd_new (first query)")
         onConnected?()
 
         // `lockdownd_new` takes ownership of the socket, so it's never freed here.
         var client: OpaquePointer?
-        try check(lockdownd_new(device, &client), "lockdownd_new failed")
+        if let newError = ffiError(lockdownd_new(device, &client), "lockdownd_new failed") {
+            Engine.shared.log("DIAG[\(host)] step2 lockdownd_new FAILED: \(newError)")
+            throw LockdownPairError(stage: .new, underlying: newError)
+        }
         guard let client else { throw fail("lockdown client was null") }
         defer { lockdownd_client_free(client) }
+        Engine.shared.log("DIAG[\(host)] step2 lockdownd_new OK → Pair request")
 
         var pf: OpaquePointer?
         let pairError = hostID.withCString { h in
@@ -982,8 +998,10 @@ final class DeviceConnection {
             }
         }
         if let error = ffiError(pairError, "lockdownd_pair failed") {
+            Engine.shared.log("DIAG[\(host)] step3 lockdownd_pair FAILED: \(error)")
             throw LockdownPairError(stage: .pair, underlying: error)
         }
+        Engine.shared.log("DIAG[\(host)] step3 lockdownd_pair OK → serializing record")
         guard let pf else { throw fail("lockdownd_pair returned no pair record") }
         defer { idevice_pairing_file_free(pf) }
 
