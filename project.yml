@@ -6,12 +6,12 @@ options:
   # iOS 27 is what pairs itself; upstream needs 17.4 for CoreDeviceProxy over
   # LocalDevVPN (the Rust core's minos). This port adds a CLASSIC lockdown
   # channel — idevice_tcp_provider_new + installation_proxy_connect — so the
-  # app also runs on iOS 16.0+ (e.g. an jailbroken iPhone X on 16.7), where
+  # app also runs on iOS 16.1+ (e.g. a jailbroken iPhone X on 16.7), where
   # CoreDeviceProxy/RSD do not exist. The classic channel reaches the device's
   # own lockdownd over loopback and installs with a (computer-made) pairing
   # file. Self-pairing is still iOS 27 only.
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "16.1"
   createIntermediateGroups: true
 
 settings:

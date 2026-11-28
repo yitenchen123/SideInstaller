@@ -359,10 +359,10 @@ final class Engine {
                                    minorVersion: 0, patchVersion: 0)) {
             return true
         }
-        // Classic-channel port: iOS 16.0+ can install with an imported
+        // Classic-channel port: iOS 16.1+ can install with an imported
         // lockdown pairing file (no RSD/CoreDeviceProxy needed).
         return ProcessInfo.processInfo.isOperatingSystemAtLeast(
-            OperatingSystemVersion(majorVersion: 16, minorVersion: 0, patchVersion: 0))
+            OperatingSystemVersion(majorVersion: 16, minorVersion: 1, patchVersion: 0))
     }
 
     /// True when there's a pairing file on disk to connect with.
