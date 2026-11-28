@@ -3,11 +3,15 @@ options:
   # Brand reverse-DNS prefix. NOTE: this is a chosen handle only — it is NOT
   # tied to an Apple Developer account (DEVELOPMENT_TEAM stays empty below).
   bundleIdPrefix: com.frizzle
-  # iOS 27 is what pairs itself; 17.4 is what the rest of the pipeline needs
-  # (CoreDeviceProxy over LocalDevVPN, and the Rust core's minos), and an older
-  # iPhone gets there by importing a pairing file made on a computer.
+  # iOS 27 is what pairs itself; upstream needs 17.4 for CoreDeviceProxy over
+  # LocalDevVPN (the Rust core's minos). This port adds a CLASSIC lockdown
+  # channel — idevice_tcp_provider_new + installation_proxy_connect — so the
+  # app also runs on iOS 16.0+ (e.g. an jailbroken iPhone X on 16.7), where
+  # CoreDeviceProxy/RSD do not exist. The classic channel reaches the device's
+  # own lockdownd over loopback and installs with a (computer-made) pairing
+  # file. Self-pairing is still iOS 27 only.
   deploymentTarget:
-    iOS: "17.4"
+    iOS: "16.0"
   createIntermediateGroups: true
 
 settings:

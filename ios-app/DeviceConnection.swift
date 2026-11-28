@@ -12,6 +12,17 @@ final class DeviceConnection {
     // idevice opaque handles import as OpaquePointer.
     private var adapter: OpaquePointer?
     private var handshake: OpaquePointer?
+
+    // MARK: Classic (non-RSD) lockdown channel — iOS 16.0+
+    // CoreDeviceProxy/RSD only exist from iOS 17.4. On older devices (e.g. a
+    // jailbroken iPhone X on 16.7) every service is opened from a classic
+    // TCP provider instead: idevice_tcp_provider_new + *_connect(provider).
+    // The provider talks to the device's own lockdownd over loopback; a
+    // jailbroken device has no sandbox, so 127.0.0.1:62078 is reachable.
+    private var classicProvider: OpaquePointer?
+    /// Set after connectClassic succeeds; makes install/AFC/inventory use the
+    /// classic provider rather than the RSD adapter.
+    private var useClassic = false
     /// Answers lockdownd's heartbeat while a CoreDeviceProxy tunnel is open,
     /// which iOS closes without it (`LockdownHeartbeat`). Nil on the RPPairing
     /// route, which doesn't go through lockdownd. Shared with any other
@@ -35,7 +46,7 @@ final class DeviceConnection {
     /// opens).
     static let lockdownPort: UInt16 = 62078
 
-    var isConnected: Bool { adapter != nil && handshake != nil }
+    var isConnected: Bool { (adapter != nil && handshake != nil) || classicProvider != nil }
 
     /// Set while Mobile Data Mode is on (`MobileDataMode`): `connect` then
     /// keeps the tunnel open now, while it still answers, instead of opening a
@@ -336,8 +347,77 @@ final class DeviceConnection {
     /// stores this iPhone's own record and falls back to its own lockdownd on
     /// 127.0.0.1. Never from iOS 26.4 on, where no lockdown record gets through
     /// (`Engine.canMintLockdownRecord`).
+    /// CLASSIC (non-RSD) route for iOS 16.x and any device without
+    /// CoreDeviceProxy. Opens a TCP provider straight to the device's own
+    /// lockdownd at `deviceIP`:62078 with the imported pair record, and marks
+    /// this connection as classic so install/AFC/inventory open their services
+    /// from the provider instead of an RSD adapter. No tunnel, no handshake,
+    /// no Developer Mode prompt — a jailbroken device reaches its own
+    /// loopback and lockdownd answers there (no 26.4 hang-up on iOS 16).
+    func connectClassic(deviceIP: String, pairingFilePath: String,
+                        hostname: String = "SideInstaller") throws {
+        disconnect()
+        // On a jailbroken iPhone the app has no sandbox, so its own lockdownd
+        // is reachable on plain loopback. Try the configured address first
+        // (it may be a loopback VPN peer), then 127.0.0.1 as a fallback.
+        var candidates = [deviceIP]
+        if deviceIP != "127.0.0.1" { candidates.append("127.0.0.1") }
+        var lastError: Error?
+        var connectedHost: String?
+        for host in candidates {
+            do {
+                let provider = try lockdownProvider(deviceIP: host,
+                                                    pairingFilePath: pairingFilePath,
+                                                    hostname: hostname)
+                classicProvider = provider
+                useClassic = true
+                // Confirm the pair record is accepted before reporting success.
+                try verifyClassicProvider()
+                connectedHost = host
+                break
+            } catch {
+                lastError = error
+                if let provider = classicProvider {
+                    idevice_provider_free(provider)
+                    classicProvider = nil
+                }
+                useClassic = false
+                Engine.shared.log("Classic lockdown at \(host):62078 didn't work (\(error)).")
+            }
+        }
+        guard let connectedHost else {
+            throw lastError ?? fail("no classic lockdown address worked")
+        }
+        Engine.shared.log("Classic lockdown channel up at \(connectedHost):62078 (no RSD).")
+    }
+
+    /// Reads ProductVersion over the classic provider to confirm the pairing
+    /// file is valid for this device before any install is attempted.
+    private func verifyClassicProvider() throws {
+        guard let classicProvider else { throw fail("classic provider was null") }
+        var client: OpaquePointer?
+        try check(lockdownd_connect(classicProvider, &client), "lockdownd_connect (classic) failed")
+        guard let client else { throw fail("classic lockdownd client was null") }
+        defer { lockdownd_client_free(client) }
+        var value: plist_t?
+        let error = "ProductVersion".withCString { key in
+            ffiError(lockdownd_get_value(client, key, nil, &value), "lockdownd_get_value failed")
+        }
+        if let error { throw error }
+        if let value { plist_free(value) }
+    }
+
     func connect(deviceIP: String, pairingFilePath: String, hostname: String = "SideInstaller",
                  allowLockdownMinting: Bool = true) throws {
+        // iOS 16.x has no CoreDeviceProxy/RSD (introduced in 17.4), so the
+        // tunnel routes cannot work. Fall back to the classic lockdown TCP
+        // channel automatically — every caller keeps using connect().
+        if ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 0)) == false {
+            Engine.shared.log("iOS < 17.4: using the classic lockdown channel (no RSD on this OS).")
+            try connectClassic(deviceIP: deviceIP, pairingFilePath: pairingFilePath, hostname: hostname)
+            return
+        }
         // Mobile Data Mode keeps the tunnel open while it answers: a new one
         // would be refused on mobile data alone. Only this iPhone's own, never
         // another iPhone's (Side by Side, the one caller that can't mint).
@@ -1020,6 +1100,11 @@ final class DeviceConnection {
         endLocationSimulation()
         debugHeartbeat?.stop()
         debugHeartbeat = nil
+        if let classicProvider {
+            idevice_provider_free(classicProvider)
+            self.classicProvider = nil
+            useClassic = false
+        }
         if let handshake { rsd_handshake_free(handshake); self.handshake = nil }
         if let adapter { adapter_free(adapter); self.adapter = nil }
         // Last, since iOS closes the tunnel once its heartbeat stops, which
@@ -1034,6 +1119,9 @@ final class DeviceConnection {
 
     /// Basic info straight off the RSD handshake (no extra service connection).
     func rsdSummary() throws -> String {
+        if useClassic {
+            return "Classic lockdown channel (no RSD; iOS 16.x)."
+        }
         guard let handshake else { throw fail("not connected") }
         var uuid: UnsafeMutablePointer<CChar>?
         try check(rsd_get_uuid(handshake, &uuid), "rsd_get_uuid failed")
@@ -1049,9 +1137,14 @@ final class DeviceConnection {
 
     /// ProductVersion / ProductType / UDID etc. via lockdownd over the tunnel.
     func deviceInfo() throws -> [(String, String)] {
-        guard let adapter, let handshake else { throw fail("not connected") }
         var client: OpaquePointer?
-        try check(lockdownd_connect_rsd(adapter, handshake, &client), "lockdownd_connect_rsd failed")
+        if useClassic {
+            guard let classicProvider else { throw fail("classic provider was null") }
+            try check(lockdownd_connect(classicProvider, &client), "lockdownd_connect (classic) failed")
+        } else {
+            guard let adapter, let handshake else { throw fail("not connected") }
+            try check(lockdownd_connect_rsd(adapter, handshake, &client), "lockdownd_connect_rsd failed")
+        }
         guard let client else { throw fail("lockdownd client was null") }
         defer { lockdownd_client_free(client) }
 
@@ -1067,6 +1160,23 @@ final class DeviceConnection {
         return keys.compactMap { key in
             plistString(plistObj, key).map { (key, $0) }
         }
+    }
+
+    /// Opens an installation_proxy client over whichever channel is active:
+    /// classic TCP provider (iOS 16.x) or the RSD tunnel. Caller frees it.
+    private func openInstallationProxy() throws -> OpaquePointer {
+        var client: OpaquePointer?
+        if useClassic {
+            guard let classicProvider else { throw fail("classic provider was null") }
+            try check(installation_proxy_connect(classicProvider, &client),
+                      "installation_proxy_connect (classic) failed")
+        } else {
+            guard let adapter, let handshake else { throw fail("not connected") }
+            try check(installation_proxy_connect_rsd(adapter, handshake, &client),
+                      "installation_proxy_connect_rsd failed")
+        }
+        guard let client else { throw fail("installation_proxy client was null") }
+        return client
     }
 
     // MARK: Classic lockdown pair record
@@ -1174,11 +1284,7 @@ final class DeviceConnection {
 
     /// Installed apps as log lines. `applicationType` nil = all.
     func listApps(applicationType: String? = nil) throws -> [String] {
-        guard let adapter, let handshake else { throw fail("not connected") }
-        var client: OpaquePointer?
-        try check(installation_proxy_connect_rsd(adapter, handshake, &client),
-                  "installation_proxy_connect_rsd failed")
-        guard let client else { throw fail("installation_proxy client was null") }
+        let client = try openInstallationProxy()
         defer { installation_proxy_client_free(client) }
 
         var result: UnsafeMutableRawPointer?
@@ -1220,11 +1326,7 @@ final class DeviceConnection {
 
     /// Every installed app as data, where `listApps` returns log lines.
     func installedApps() throws -> [InstalledApp] {
-        guard let adapter, let handshake else { throw fail("not connected") }
-        var client: OpaquePointer?
-        try check(installation_proxy_connect_rsd(adapter, handshake, &client),
-                  "installation_proxy_connect_rsd failed")
-        guard let client else { throw fail("installation_proxy client was null") }
+        let client = try openInstallationProxy()
         defer { installation_proxy_client_free(client) }
 
         var result: UnsafeMutableRawPointer?
@@ -1253,11 +1355,7 @@ final class DeviceConnection {
     /// Each plist is converted to binary and decoded with
     /// `PropertyListSerialization` rather than walked with the plist C API.
     func installedAppPlists() throws -> [[String: Any]] {
-        guard let adapter, let handshake else { throw fail("not connected") }
-        var client: OpaquePointer?
-        try check(installation_proxy_connect_rsd(adapter, handshake, &client),
-                  "installation_proxy_connect_rsd failed")
-        guard let client else { throw fail("installation_proxy client was null") }
+        let client = try openInstallationProxy()
         defer { installation_proxy_client_free(client) }
 
         var result: UnsafeMutableRawPointer?
@@ -1293,11 +1391,7 @@ final class DeviceConnection {
     /// Whether the app with exactly this bundle ID is installed, asking installd
     /// about that one app only.
     func isInstalled(bundleID: String) throws -> Bool {
-        guard let adapter, let handshake else { throw fail("not connected") }
-        var client: OpaquePointer?
-        try check(installation_proxy_connect_rsd(adapter, handshake, &client),
-                  "installation_proxy_connect_rsd failed")
-        guard let client else { throw fail("installation_proxy client was null") }
+        let client = try openInstallationProxy()
         defer { installation_proxy_client_free(client) }
 
         var result: UnsafeMutableRawPointer?
@@ -1324,11 +1418,7 @@ final class DeviceConnection {
     /// The host app's exact bundle id for the pairing write, matched on display
     /// name first — isideload rewrites bundle ids — then on "<base>[.<teamID>]".
     func resolveInstalledBundleID(displayName: String, bundleIDBase: String) throws -> String? {
-        guard let adapter, let handshake else { throw fail("not connected") }
-        var client: OpaquePointer?
-        try check(installation_proxy_connect_rsd(adapter, handshake, &client),
-                  "installation_proxy_connect_rsd failed")
-        guard let client else { throw fail("installation_proxy client was null") }
+        let client = try openInstallationProxy()
         defer { installation_proxy_client_free(client) }
 
         var result: UnsafeMutableRawPointer?
@@ -1363,10 +1453,15 @@ final class DeviceConnection {
     /// misagent hands back — the same bytes a `.mobileprovision` file holds.
     /// Decoding them is the caller's job.
     func provisioningProfiles() throws -> [Data] {
-        guard let adapter, let handshake else { throw fail("not connected") }
         var client: OpaquePointer?
-        try check(misagent_connect_rsd(adapter, handshake, &client),
-                  "misagent_connect_rsd failed")
+        if useClassic {
+            guard let classicProvider else { throw fail("classic provider was null") }
+            try check(misagent_connect(classicProvider, &client), "misagent_connect (classic) failed")
+        } else {
+            guard let adapter, let handshake else { throw fail("not connected") }
+            try check(misagent_connect_rsd(adapter, handshake, &client),
+                      "misagent_connect_rsd failed")
+        }
         guard let client else { throw fail("misagent client was null") }
         defer { misagent_client_free(client) }
 
@@ -1420,8 +1515,15 @@ final class DeviceConnection {
                                  Date().timeIntervalSince(uploadStart), reusedNote))
 
         var ip: OpaquePointer?
-        try check(installation_proxy_connect_rsd(adapter, handshake, &ip),
-                  "installation_proxy_connect_rsd failed")
+        if useClassic {
+            guard let classicProvider else { throw fail("classic provider was null") }
+            try check(installation_proxy_connect(classicProvider, &ip),
+                      "installation_proxy_connect (classic) failed")
+        } else {
+            guard let adapter, let handshake else { throw fail("not connected") }
+            try check(installation_proxy_connect_rsd(adapter, handshake, &ip),
+                      "installation_proxy_connect_rsd failed")
+        }
         guard let ip else { throw fail("installation_proxy client was null") }
         defer { installation_proxy_client_free(ip) }
 
@@ -1668,12 +1770,17 @@ final class DeviceConnection {
     /// them afterwards. They open one at a time, since the FFI takes the adapter
     /// exclusively while it connects a stream; once open, each is independent.
     private func withUploadClients<T>(extra: Int = 0, _ body: ([OpaquePointer]) throws -> T) throws -> T {
-        guard let adapter, let handshake else { throw fail("not connected") }
         var clients: [OpaquePointer] = []
         defer { clients.forEach { afc_client_free($0) } }
         for _ in 0..<(Self.uploadConnections + extra) {
             var afc: OpaquePointer?
-            try check(afc_client_connect_rsd(adapter, handshake, &afc), "afc_client_connect_rsd failed")
+            if useClassic {
+                guard let classicProvider else { throw fail("classic provider was null") }
+                try check(afc_client_connect(classicProvider, &afc), "afc_client_connect (classic) failed")
+            } else {
+                guard let adapter, let handshake else { throw fail("not connected") }
+                try check(afc_client_connect_rsd(adapter, handshake, &afc), "afc_client_connect_rsd failed")
+            }
             guard let afc else { throw fail("AFC client was null") }
             clients.append(afc)
         }

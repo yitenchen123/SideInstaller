@@ -350,11 +350,19 @@ final class Engine {
     static var canMintLockdownRecord: Bool { lockdownWorksOverLoopback }
 
     /// False when iOS is too old for the install tunnel, even with an imported
-    /// pairing file.
+    /// pairing file. iOS 16.0–17.3 has no RSD tunnel but IS supported through
+    /// the classic lockdown channel (imported pairing file required), so the
+    /// floor for that path is 16.0.
     var osSupported: Bool {
-        ProcessInfo.processInfo.isOperatingSystemAtLeast(
+        if ProcessInfo.processInfo.isOperatingSystemAtLeast(
             OperatingSystemVersion(majorVersion: Engine.minimumTunnelOSMajorVersion,
-                                   minorVersion: 0, patchVersion: 0))
+                                   minorVersion: 0, patchVersion: 0)) {
+            return true
+        }
+        // Classic-channel port: iOS 16.0+ can install with an imported
+        // lockdown pairing file (no RSD/CoreDeviceProxy needed).
+        return ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 16, minorVersion: 0, patchVersion: 0))
     }
 
     /// True when there's a pairing file on disk to connect with.
