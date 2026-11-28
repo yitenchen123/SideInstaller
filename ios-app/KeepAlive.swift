@@ -167,17 +167,10 @@ final class KeepAlive: NSObject {
             default: break
             }
         }
-        if #available(iOS 27.0, *) {
-            // While it plays, this app never deactivates the session itself.
-            observe(AVAudioSession.didBecomeInactiveNotification) { me, note in
-                let context = note.userInfo?[AVAudioSession.deactivationContextKey]
-                    as? AVAudioSession.DeactivationContext
-                if context?.source != .app { me.interruptionBegan() }
-            }
-            observe(AVAudioSession.resumptionRecommendationNotification) { me, _ in
-                me.interruptionEnded()
-            }
-        }
+        // PATCH (26.x SDK build): the iOS 27 AVAudioSession inactive/resumption
+        // notifications don't exist in the Xcode 26 SDK used for this fork. The
+        // target device is iOS 26.3, where the interruption notification above
+        // is the applicable path, so this block is intentionally omitted.
         // AirPods connecting, headphones unplugged, CarPlay.
         observe(AVAudioSession.routeChangeNotification) { me, note in
             let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
