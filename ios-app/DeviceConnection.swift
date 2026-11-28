@@ -378,7 +378,10 @@ final class DeviceConnection {
             si_string_free(startError)
             throw fail(msg)
         }
-        Engine.shared.log("Classic channel: in-process fake usbmuxd up on 127.0.0.1:27015.")
+        guard si_minimuxer_ready() == 1 else {
+            throw fail("classic channel: the in-process fake usbmuxd didn't come up on 127.0.0.1:27015")
+        }
+        Engine.shared.log("Classic channel: in-process fake usbmuxd up on 127.0.0.1:27015 (bridging to 127.0.0.1, then 10.7.0.1).")
 
         // Build a usbmuxd provider that dials our fake usbmuxd. Its
         // get_pairing_file() comes back from the fake usbmuxd's ReadPairRecord,

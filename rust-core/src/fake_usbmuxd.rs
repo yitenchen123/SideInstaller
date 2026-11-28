@@ -30,6 +30,7 @@
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use plist::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -52,6 +53,10 @@ const PLIST_MESSAGE_TYPE: u32 = 8;
 const HEADER_LEN: usize = 16;
 
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// The live state, shared with the listener thread so a new pairing file can
+/// replace the old one without restarting the listener (re-importing a pairing
+/// file used to keep serving the first one until the app was relaunched).
+static STATE: OnceLock<Arc<RwLock<State>>> = OnceLock::new();
 
 /// True once the fake usbmuxd listener is up and holding a pairing file.
 pub fn is_started() -> bool {
@@ -69,18 +74,20 @@ struct State {
 ///
 /// `pairing_file` is the XML/binary plist bytes of the imported classic
 /// lockdown pairing record. It must carry a `UDID` string. Idempotent: a
-/// second call while the listener is up leaves the first pairing file in place.
+/// second call while the listener is up replaces the pairing file it serves,
+/// so re-importing a pairing file takes effect without relaunching the app.
 pub fn start(pairing_file: &[u8]) -> Result<(), String> {
-    if STARTED.load(Ordering::Relaxed) {
-        tracing::info!("fake_usbmuxd: already running, keeping the existing pairing file");
-        return Ok(());
-    }
-
     let udid = pairing_udid(pairing_file)?;
     let state = State {
         pairing_bytes: pairing_file.to_vec(),
         udid,
     };
+
+    if let Some(live) = STATE.get() {
+        *live.write().map_err(|e| format!("state lock poisoned: {e}"))? = state;
+        tracing::info!("fake_usbmuxd: already running, pairing file replaced");
+        return Ok(());
+    }
 
     let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, LISTEN_PORT));
     let listener = std::net::TcpListener::bind(addr)
@@ -95,18 +102,25 @@ pub fn start(pairing_file: &[u8]) -> Result<(), String> {
         format!("127.0.0.1:{LISTEN_PORT}"),
     );
 
+    let shared = Arc::new(RwLock::new(state));
+    if STATE.set(shared.clone()).is_err() {
+        return Err("fake_usbmuxd: listener state was already set".to_string());
+    }
     STARTED.store(true, Ordering::Relaxed);
-    tracing::info!(
-        "fake_usbmuxd: listening on 127.0.0.1:{} (device {} -> {}:{})",
-        LISTEN_PORT,
-        state.udid,
-        PEER_IP,
-        LOCKDOWN_PORT
-    );
+    {
+        let guard = shared.read().map_err(|e| format!("state lock poisoned: {e}"))?;
+        tracing::info!(
+            "fake_usbmuxd: listening on 127.0.0.1:{} (device {} -> {}:{})",
+            LISTEN_PORT,
+            guard.udid,
+            PEER_IP,
+            LOCKDOWN_PORT
+        );
+    }
 
     std::thread::Builder::new()
         .name("fake-usbmuxd".into())
-        .spawn(move || serve(listener, state))
+        .spawn(move || serve(listener, shared))
         .map_err(|e| format!("spawn fake-usbmuxd thread failed: {e}"))?;
 
     Ok(())
@@ -135,7 +149,7 @@ struct Request {
     port: u16,
 }
 
-fn serve(listener: std::net::TcpListener, state: State) {
+fn serve(listener: std::net::TcpListener, state: Arc<RwLock<State>>) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -179,7 +193,7 @@ fn serve(listener: std::net::TcpListener, state: State) {
 /// `Connect` messages. Each `Connect` turns the socket into a device stream,
 /// so after acknowledging it we hand the socket to the bridge and stop reading
 /// usbmuxd messages on it.
-async fn handle_client(mut socket: TcpStream, state: State) -> io::Result<()> {
+async fn handle_client(mut socket: TcpStream, state: Arc<RwLock<State>>) -> io::Result<()> {
     loop {
         let req = match read_request(&mut socket).await {
             Ok(r) => r,
@@ -193,7 +207,7 @@ async fn handle_client(mut socket: TcpStream, state: State) -> io::Result<()> {
 
         match req.message_type.as_str() {
             "ListDevices" => {
-                let body = list_devices_body(&state.udid);
+                let body = list_devices_body(&read_state(&state)?.udid);
                 write_reply(&mut socket, req.tag, &body).await?;
             }
             "Listen" => {
@@ -204,10 +218,11 @@ async fn handle_client(mut socket: TcpStream, state: State) -> io::Result<()> {
                 write_reply(&mut socket, req.tag, &number_body(0)).await?;
             }
             "ReadPairRecord" => {
+                let live = read_state(&state)?;
                 let mut body = plist::Dictionary::new();
                 body.insert(
                     "PairRecordData".to_string(),
-                    Value::Data(state.pairing_bytes.clone()),
+                    Value::Data(live.pairing_bytes.clone()),
                 );
                 write_reply(&mut socket, req.tag, &Value::Dictionary(body)).await?;
             }
@@ -225,7 +240,7 @@ async fn handle_client(mut socket: TcpStream, state: State) -> io::Result<()> {
                 };
                 write_reply(&mut socket, req.tag, &number_body(0)).await?;
                 tracing::info!(
-                    "fake_usbmuxd: Connect device {} port {} -> bridging to {}:{}",
+                    "fake_usbmuxd: Connect device {} port {} -> bridging (direct 127.0.0.1 first, then {}:{})",
                     req.device_id,
                     port,
                     PEER_IP,
@@ -239,6 +254,14 @@ async fn handle_client(mut socket: TcpStream, state: State) -> io::Result<()> {
             }
         }
     }
+}
+
+/// Clone the current pairing state under the shared lock.
+fn read_state(state: &Arc<RwLock<State>>) -> io::Result<State> {
+    state
+        .read()
+        .map(|s| s.clone())
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("state lock poisoned: {e}")))
 }
 
 /// Read one RawPacket from the client and decode its MessageType/DeviceID/Port.
@@ -270,10 +293,15 @@ async fn read_request(socket: &mut TcpStream) -> io::Result<Request> {
         .get("DeviceID")
         .and_then(|v| v.as_unsigned_integer())
         .unwrap_or(0) as u32;
-    let port = dict
+    // usbmuxd sends PortNumber in network byte order: idevice's client does
+    // `port.to_be()`, as libusbmuxd's `htons` does. Reading the value raw made
+    // 62078 arrive as 32498, so the bridge dialled the wrong port and every
+    // classic service connect failed. Convert back before dialling.
+    let port_be = dict
         .get("PortNumber")
         .and_then(|v| v.as_unsigned_integer())
         .unwrap_or(0) as u16;
+    let port = u16::from_be(port_be);
 
     Ok(Request {
         tag,
@@ -336,30 +364,49 @@ fn list_devices_body(udid: &str) -> Value {
     Value::Dictionary(d)
 }
 
-/// Bridge a usbmuxd Connect socket to a service port on the peer through
-/// LocalDevVPN. The source/destination swap in LocalDevVPN makes dialling
-/// 10.7.0.1:<port> reach this phone's own service on <port> without tripping
-/// the local-address EPERM. `port` comes from the client's Connect request.
+/// Bridge a usbmuxd Connect socket to a service port on this iPhone.
+///
+/// Two ways in, tried in order:
+///
+/// 1. **127.0.0.1 directly.** On a jailbroken/TrollStore install the app can
+///    often reach its own lockdownd on plain loopback; when it can, no VPN is
+///    needed at all.
+/// 2. **10.7.0.1 through LocalDevVPN.** A sandboxed app gets EPERM dialling its
+///    own 62078, so the loopback VPN swaps src/dst and mirrors
+///    `10.7.0.1:<port>` onto the phone's own service on `<port>`.
+///
+/// Both are quick refusals when unavailable, so the fallback costs nothing on
+/// the path that works.
 async fn bridge_to_peer(mut client: TcpStream, port: u16) -> io::Result<()> {
-    let peer = SocketAddr::V4(SocketAddrV4::new(PEER_IP, port));
-    let mut upstream = match tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        TcpStream::connect(peer),
-    )
-    .await
-    {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => {
-            tracing::error!("fake_usbmuxd: connect {}:{} failed: {e}", PEER_IP, port);
-            return Err(e);
+    const DIRECT: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 1);
+    const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    let mut upstream = None;
+    for peer_ip in [DIRECT, PEER_IP] {
+        let peer = SocketAddr::V4(SocketAddrV4::new(peer_ip, port));
+        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(peer)).await {
+            Ok(Ok(s)) => {
+                tracing::info!("fake_usbmuxd: bridged port {port} via {peer_ip}");
+                upstream = Some(s);
+                break;
+            }
+            Ok(Err(e)) => {
+                tracing::debug!("fake_usbmuxd: connect {peer_ip}:{port} failed: {e}");
+            }
+            Err(_) => {
+                tracing::debug!("fake_usbmuxd: connect {peer_ip}:{port} timed out");
+            }
         }
-        Err(_) => {
-            tracing::error!("fake_usbmuxd: connect {}:{} timed out", PEER_IP, port);
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "usbmuxd bridge connect timed out",
-            ));
-        }
+    }
+
+    let Some(mut upstream) = upstream else {
+        tracing::error!(
+            "fake_usbmuxd: no route to port {port} (tried 127.0.0.1 and {PEER_IP}); is LocalDevVPN on?"
+        );
+        return Err(io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            format!("no route to service port {port}"),
+        ));
     };
 
     match tokio::io::copy_bidirectional(&mut client, &mut upstream).await {
