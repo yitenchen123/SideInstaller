@@ -49,7 +49,14 @@ pub unsafe extern "C" fn lockdownd_connect(
             null_mut()
         }
         Err(e) => {
-            let _ = unsafe { Box::from_raw(provider) };
+            // Do NOT free `provider` here. Every other service connect
+            // (installation_proxy_connect, afc_client_connect, misagent_connect,
+            // lockdownd_connect_rsd) leaves provider ownership with the caller
+            // on failure. Freeing it here made Swift's catch block free the
+            // same pointer again -> double-free -> SIGSEGV in
+            // idevice_provider_free (seen on the iOS 16 classic channel when
+            // lockdownd refused the pairing file). The caller frees it via
+            // idevice_provider_free / disconnect().
             ffi_err!(e)
         }
     }
