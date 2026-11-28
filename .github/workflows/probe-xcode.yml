@@ -1,0 +1,19 @@
+name: probe-xcode
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-latest
+    steps:
+      - name: List Xcodes and SDKs
+        run: |
+          echo "=== /Applications/Xcode* ==="
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          echo "=== xcode-select ==="
+          xcode-select -p
+          xcodebuild -version
+          echo "=== installed SDKs ==="
+          xcrun --show-sdk-path --sdk iphoneos
+          xcrun --sdk iphoneos --show-sdk-version
+          echo "=== all iOS SDKs ==="
+          ls -d /Applications/Xcode*.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/* 2>/dev/null || true
