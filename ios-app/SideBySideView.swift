@@ -1983,7 +1983,7 @@ struct SideBySideView: View {
             if waiting { SoundEffects.play(.attention) }
         }
         .onChange(of: manager.pairingPIN) { pin in
-            if pin != nil, old == nil { SoundEffects.play(.attention) }
+            if pin != nil { SoundEffects.play(.attention) }
         }
         .onChange(of: manager.waitingForTrust) { waiting in
             if waiting { SoundEffects.play(.attention) }

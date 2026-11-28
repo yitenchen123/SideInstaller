@@ -51,7 +51,12 @@ struct ReportProblemView: View {
                     Button(L("Cancel")) { dismiss() }
                 }
             }
-            .navigationDestination(item: $previewText) { ReportPreview(text: $0) }
+            .navigationDestination(isPresented: Binding(
+                get: { previewText != nil },
+                set: { if !$0 { previewText = nil } }
+            )) {
+                if let previewText { ReportPreview(text: previewText) }
+            }
             .alert(L("Paste the log into the issue"),
                    isPresented: Binding(get: { issueToOpen != nil },
                                         set: { if !$0 { issueToOpen = nil } }),

@@ -1505,7 +1505,7 @@ final class DeviceConnection {
 
     private func uploadAndInstall(_ bundlePath: String, to remoteRoot: String,
                                   prestaged: PrestagedBundle?) throws {
-        guard let adapter, let handshake else { throw fail("not connected") }
+        // Connectivity is checked when each service is opened (classic vs RSD).
 
         let uploadStart = Date()
         let uploaded = try uploadBundle(bundlePath, to: remoteRoot, prestaged: prestaged)

@@ -250,7 +250,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var tunnelSection: some View {
         Section {
-            Toggle(L("Start LocalDevVPN when needed"), isOn: Bindable(engine).autoStartVPN)
+            Toggle(L("Start LocalDevVPN when needed"), isOn: engine.binding(\.autoStartVPN))
             Button {
                 Task {
                     let opened = await engine.startLocalDevVPN()
@@ -427,7 +427,7 @@ struct SettingsView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             } else if anisetteIsCustom {
-                TextField(L("Server URL"), text: Bindable(engine).anisetteURL)
+                TextField(L("Server URL"), text: engine.binding(\.anisetteURL))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -483,7 +483,7 @@ struct SettingsView: View {
             HStack {
                 Text(L("Device IP"))
                 Spacer()
-                TextField("10.7.0.1", text: Bindable(engine).deviceIP)
+                TextField("10.7.0.1", text: engine.binding(\.deviceIP))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.numbersAndPunctuation)
@@ -520,7 +520,7 @@ struct SettingsView: View {
                 Label(L("Report a problem"), systemImage: "exclamationmark.bubble")
             }
             .font(.subheadline)
-            Toggle(L("Verbose logging"), isOn: Bindable(engine).verboseLogging)
+            Toggle(L("Verbose logging"), isOn: engine.binding(\.verboseLogging))
         } header: {
             LogHeader()
         } footer: {

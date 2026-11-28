@@ -112,7 +112,7 @@ struct RootView: View {
             card(for: entry)
         }
         .onChange(of: popups) { new in
-            playSound(forShown: new.filter { !old.contains($0) })
+            playSound(forShown: new)
         }
         // The Install tab's revoke-and-retry runs through this same manager
         // (declared below the popups, which use it too).
@@ -147,17 +147,15 @@ struct RootView: View {
         }
         // Which team signs is asked once per Apple ID.
         .onChange(of: engine.teamQuestion) { question in
-            if let question, old?.request != question.request {
-                SoundEffects.play(.attention)
-            }
+            if question != nil { SoundEffects.play(.attention) }
         }
         .onChange(of: engine.twoFactor) { phase in
             // A code is wanted, or the one entered was turned down.
             if let phase, phase.isAsking {
-                if old?.signIn != phase.signIn {
-                    SoundEffects.play(.attention)
-                } else if old?.isAsking == false, phase.prompt.lastError != nil {
+                if phase.prompt.lastError != nil {
                     SoundEffects.play(.error)
+                } else {
+                    SoundEffects.play(.attention)
                 }
             }
         }

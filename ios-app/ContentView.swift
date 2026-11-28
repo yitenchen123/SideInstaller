@@ -281,7 +281,7 @@ struct ContentView: View {
                 sectionTitle(L("Install"), systemImage: "square.and.arrow.down")
                 // Each app with its own icon, in the menu and in the field.
                 Menu {
-                    Picker(L("Install"), selection: Bindable(engine).installSource) {
+                    Picker(L("Install"), selection: engine.binding(\.installSource)) {
                         ForEach(InstallSource.allCases) { src in
                             Label {
                                 Text(src.displayName)
@@ -320,7 +320,7 @@ struct ContentView: View {
                         if engine.installSource == .custom {
                             importControl.transition(.opacity)
                         } else {
-                            Picker(L("Release"), selection: Bindable(engine).releaseChannel) {
+                            Picker(L("Release"), selection: engine.binding(\.releaseChannel)) {
                                 ForEach(ReleaseChannel.allCases) { channel in
                                     Text(channel.displayName).tag(channel)
                                 }
@@ -517,11 +517,9 @@ struct ContentView: View {
         )
         .cardSurface(in: shape, shown: showProgress)
         // The press `PrimaryButtonStyle` draws, kept apart from the reshaping.
-        .animation(.smooth(duration: 0.15)) { surface in
-            surface
-                .scaleEffect(surfacePressed ? 0.98 : 1)
-                .opacity(surfacePressed ? 0.85 : 1)
-        }
+        .scaleEffect(surfacePressed ? 0.98 : 1)
+        .opacity(surfacePressed ? 0.85 : 1)
+        .animation(.smooth(duration: 0.15), value: surfacePressed)
         .alert(L("Cancel the install?"), isPresented: $confirmingCancel) {
             Button(L("Yes"), role: .destructive) { engine.cancelOneClick() }
             Button(L("No"), role: .cancel) { }
@@ -746,7 +744,7 @@ struct ContentView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             Menu {
-                Picker(L("Version"), selection: Bindable(engine).selectedVersion) {
+                Picker(L("Version"), selection: engine.binding(\.selectedVersion)) {
                     Text(latestLabel(latest)).tag(ReleaseVersion?.none)
                     ForEach(catalog?.others[engine.selectedChannel] ?? []) { version in
                         Text(version.menuTitle).tag(Optional(version))

@@ -1465,14 +1465,14 @@ struct LocationView: View {
                 .animation(.smooth(duration: 0.3), value: manager.plannedRoute?.id)
                 .animation(.smooth(duration: 0.3), value: manager.isPlanningRoute)
             }
-            .onChange(of: mapRequests) {
+            .onChange(of: mapRequests) { _ in
                 withAnimation(.smooth(duration: 0.4)) {
                     scroller.scrollTo(Self.mapCardID, anchor: .top)
                 }
             }
             // Show a newly planned route whole. The page stays where it is,
             // by the Play button.
-            .onChange(of: manager.plannedRoute?.id) {
+            .onChange(of: manager.plannedRoute?.id) { _ in
                 if let planned = manager.plannedRoute { fitMap(to: planned.points) }
             }
         }
@@ -1552,14 +1552,14 @@ struct LocationView: View {
     private struct MapAnnotation: Identifiable {
         let id = UUID()
         let coordinate: CLLocationCoordinate2D
-        let color: UIColor
+        let color: Color
     }
     private var mapAnnotations: [MapAnnotation] {
         var items: [MapAnnotation] = manager.stops.map {
-            MapAnnotation(coordinate: $0.coordinate, color: .systemOrange)
+            MapAnnotation(coordinate: $0.coordinate, color: .orange)
         }
         if let simulated = manager.simulated {
-            items.append(MapAnnotation(coordinate: simulated, color: .systemBlue))
+            items.append(MapAnnotation(coordinate: simulated, color: .blue))
         }
         return items
     }

@@ -4771,3 +4771,15 @@ struct TwoFactorPhase: Equatable {
 
     var isAsking: Bool { answer == nil }
 }
+
+// MARK: - iOS 16 binding bridge
+// iOS 17's @Bindable turns an @Observable class's properties into bindings.
+// On iOS 16 the app uses ObservableObject, so a small ReferenceWritableKeyPath
+// bridge provides the same Binding for Picker/Toggle/TextField.
+extension ObservableObject {
+    /// A binding to a writable property of this observable object.
+    func binding<Value>(_ keyPath: ReferenceWritableKeyPath<Self, Value>) -> Binding<Value> {
+        Binding(get: { self[keyPath: keyPath] },
+                set: { self[keyPath: keyPath] = $0 })
+    }
+}
