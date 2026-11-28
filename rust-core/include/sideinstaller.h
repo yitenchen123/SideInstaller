@@ -39,6 +39,21 @@ char *si_ping(void);
 void si_string_free(char *p);
 
 // ---------------------------------------------------------------------------
+// Classic (iOS 16) channel — in-process fake usbmuxd
+// ---------------------------------------------------------------------------
+
+// Start the in-process fake usbmuxd on 127.0.0.1:27015 for the classic
+// lockdownd channel. `pairing` is the raw bytes of the imported classic
+// pairing plist (must carry a `UDID` string); `len` its byte length. Sets
+// USBMUXD_SOCKET_ADDRESS process-wide so idevice dials our fake usbmuxd.
+// Idempotent: while the listener is up the first pairing file stays in place.
+// NULL on success, else a heap string to free with si_string_free().
+char *si_minimuxer_start(const uint8_t *pairing, size_t len);
+
+// 1 when the fake usbmuxd listener is up, 0 otherwise.
+int32_t si_minimuxer_ready(void);
+
+// ---------------------------------------------------------------------------
 // Pairing — RPPairing host (STEP 2)
 // ---------------------------------------------------------------------------
 

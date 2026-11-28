@@ -12,6 +12,7 @@ mod apple_session;
 mod certs;
 mod entitlements;
 mod error_text;
+mod fake_usbmuxd;
 mod ffi_util;
 mod logging;
 mod p12;
@@ -70,6 +71,46 @@ fn idevice_version() -> &'static str {
 #[no_mangle]
 pub unsafe extern "C" fn si_string_free(p: *mut c_char) {
     ffi_util::string_free(p);
+}
+
+// ---------------------------------------------------------------------------
+// Classic (iOS 16) channel — in-process fake usbmuxd
+// ---------------------------------------------------------------------------
+
+/// Start the in-process fake usbmuxd on 127.0.0.1:27015 for the classic
+/// lockdownd channel. `pairing` points at the raw bytes of the imported
+/// classic pairing plist (must contain a `UDID` string). Idempotent: while the
+/// listener is up the first pairing file stays in place.
+///
+/// Returns NULL on success, or a heap string describing why it failed (free
+/// with `si_string_free`). Sets `USBMUXD_SOCKET_ADDRESS` process-wide so the
+/// vendored idevice client dials our fake usbmuxd.
+///
+/// # Safety
+/// `pairing` must be valid for `len` bytes; `len` must fit in usize.
+#[no_mangle]
+pub unsafe extern "C" fn si_minimuxer_start(
+    pairing: *const u8,
+    len: usize,
+) -> *mut c_char {
+    if pairing.is_null() {
+        return cstr("minimuxer: null pairing file");
+    }
+    let bytes = std::slice::from_raw_parts(pairing, len);
+    match fake_usbmuxd::start(bytes) {
+        Ok(()) => std::ptr::null_mut(),
+        Err(e) => cstr(format!("minimuxer: {e}")),
+    }
+}
+
+/// Whether the fake usbmuxd listener is up.
+#[no_mangle]
+pub extern "C" fn si_minimuxer_ready() -> i32 {
+    if fake_usbmuxd::is_started() {
+        1
+    } else {
+        0
+    }
 }
 
 // ---------------------------------------------------------------------------

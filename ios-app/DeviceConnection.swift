@@ -348,50 +348,92 @@ final class DeviceConnection {
     /// 127.0.0.1. Never from iOS 26.4 on, where no lockdown record gets through
     /// (`Engine.canMintLockdownRecord`).
     /// CLASSIC (non-RSD) route for iOS 16.x and any device without
-    /// CoreDeviceProxy. Opens a TCP provider straight to the device's own
-    /// lockdownd at `deviceIP`:62078 with the imported pair record, and marks
-    /// this connection as classic so install/AFC/inventory open their services
-    /// from the provider instead of an RSD adapter. No tunnel, no handshake,
-    /// no Developer Mode prompt — a jailbroken device reaches its own
-    /// loopback and lockdownd answers there (no 26.4 hang-up on iOS 16).
+    /// CoreDeviceProxy.
+    ///
+    /// A sandboxed iOS app cannot open its OWN lockdownd on 127.0.0.1:62078 —
+    /// the kernel answers EPERM. SideStore solves this with `minimuxer` +
+    /// LocalDevVPN: minimuxer is a fake usbmuxd that pretends a device lives at
+    /// 10.7.0.1, and LocalDevVPN swaps src/dst of every packet so that
+    /// 10.7.0.1:62078 mirrors onto this phone's real lockdownd. We embed that
+    /// fake usbmuxd in the Rust core (`si_minimuxer_start`) and reach it with
+    /// the vendored idevice's `usbmuxd_provider_new`, so every service (AFC,
+    /// installation_proxy, lockdown) rides the proven usbmuxd path.
     func connectClassic(deviceIP: String, pairingFilePath: String,
                         hostname: String = "SideInstaller") throws {
         disconnect()
-        // On a jailbroken iPhone the app has no sandbox, so its own lockdownd
-        // is reachable on plain loopback. Loopback is the direct, reliable
-        // route here — try it FIRST. The configured address (a loopback-VPN
-        // peer such as 10.7.0.1) is only a fallback: dialling it can block or
-        // be refused when no such tunnel exists, which is exactly what made
-        // the install appear stuck at the local link.
-        var candidates = ["127.0.0.1"]
-        if deviceIP != "127.0.0.1" { candidates.append(deviceIP) }
-        var lastError: Error?
-        var connectedHost: String?
-        for host in candidates {
-            do {
-                let provider = try lockdownProvider(deviceIP: host,
-                                                    pairingFilePath: pairingFilePath,
-                                                    hostname: hostname)
-                classicProvider = provider
-                useClassic = true
-                // Confirm the pair record is accepted before reporting success.
-                try verifyClassicProvider()
-                connectedHost = host
-                break
-            } catch {
-                lastError = error
-                if let provider = classicProvider {
-                    idevice_provider_free(provider)
-                    classicProvider = nil
-                }
-                useClassic = false
-                Engine.shared.log("Classic lockdown at \(host):62078 didn't work (\(error)).")
+
+        // Start the in-process fake usbmuxd with the imported pairing file.
+        guard let pairingData = FileManager.default.contents(atPath: pairingFilePath),
+              !pairingData.isEmpty else {
+            throw fail("classic channel: pairing file is missing or empty at \(pairingFilePath)")
+        }
+        let startError = pairingData.withUnsafeBytes { raw -> UnsafeMutablePointer<CChar>? in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
+                return si_minimuxer_start(nil, 0)
+            }
+            return si_minimuxer_start(base, pairingData.count)
+        }
+        if let startError {
+            let msg = String(cString: startError)
+            si_string_free(startError)
+            throw fail(msg)
+        }
+        Engine.shared.log("Classic channel: in-process fake usbmuxd up on 127.0.0.1:27015.")
+
+        // Build a usbmuxd provider that dials our fake usbmuxd. Its
+        // get_pairing_file() comes back from the fake usbmuxd's ReadPairRecord,
+        // and Connect is bridged to 10.7.0.1:62078 (LocalDevVPN -> lockdownd).
+        let provider = try usbmuxdProvider(hostname: hostname)
+        classicProvider = provider
+        useClassic = true
+        do {
+            try verifyClassicProvider()
+        } catch {
+            idevice_provider_free(provider)
+            classicProvider = nil
+            useClassic = false
+            throw error
+        }
+        Engine.shared.log("Classic lockdown channel up via fake usbmuxd -> \(deviceIP):62078 (no RSD).")
+    }
+
+    /// Build a provider that speaks usbmuxd to our in-process fake usbmuxd on
+    /// 127.0.0.1:27015. Mirrors StikDebug/SideStore: the device id and UDID are
+    /// whatever the fake usbmuxd advertises, so fixed values are fine.
+    private func usbmuxdProvider(hostname: String) throws -> OpaquePointer {
+        // TCP address 127.0.0.1:27015.
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(27015.bigEndian)
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        guard "127.0.0.1".withCString({ inet_pton(AF_INET, $0, &addr.sin_addr) }) == 1 else {
+            throw fail("invalid usbmuxd loopback address")
+        }
+        var uaddr: OpaquePointer?
+        let addrError = withUnsafePointer(to: &addr) { aptr in
+            aptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                idevice_usbmuxd_tcp_addr_new(sa,
+                                             idevice_socklen_t(MemoryLayout<sockaddr_in>.size),
+                                             &uaddr)
             }
         }
-        guard let connectedHost else {
-            throw lastError ?? fail("no classic lockdown address worked")
+        try check(addrError, "idevice_usbmuxd_tcp_addr_new failed")
+        guard let uaddr else { throw fail("usbmuxd addr was null") }
+
+        // usbmuxd_provider_new consumes the addr handle (Box::from_raw), so we
+        // must NOT free uaddr ourselves afterward. On the error path it leaves
+        // the handle alone, so free it there.
+        // tag = connection id; udid/device id match the fake device we advertise.
+        var provider: OpaquePointer?
+        let err = hostname.withCString { label in
+            usbmuxd_provider_new(uaddr, 1, "fake-device", 420, label, &provider)
         }
-        Engine.shared.log("Classic lockdown channel up at \(connectedHost):62078 (no RSD).")
+        if err != nil {
+            idevice_usbmuxd_addr_free(uaddr)
+        }
+        try check(err, "usbmuxd_provider_new failed")
+        guard let provider else { throw fail("usbmuxd provider was null") }
+        return provider
     }
 
     /// Reads ProductVersion over the classic provider to confirm the pairing
