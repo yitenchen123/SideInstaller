@@ -363,6 +363,33 @@ final class DeviceConnection {
         disconnect()
 
         // Start the in-process fake usbmuxd with the imported pairing file.
+        try startClassicMinimuxer(pairingFilePath: pairingFilePath)
+
+        // Build a usbmuxd provider that dials our fake usbmuxd. Its
+        // get_pairing_file() comes back from the fake usbmuxd's ReadPairRecord,
+        // and Connect is bridged to the local service port (LocalDevVPN when
+        // the sandbox blocks loopback).
+        let provider = try usbmuxdProvider(hostname: hostname)
+        classicProvider = provider
+        useClassic = true
+        do {
+            try verifyClassicProvider()
+        } catch {
+            idevice_provider_free(provider)
+            classicProvider = nil
+            useClassic = false
+            throw error
+        }
+    }
+
+    /// Starts the in-process fake usbmuxd from the pairing file and waits until
+    /// its listener is up.
+    ///
+    /// Kept out of `connectClassic` on purpose: with the log call directly
+    /// before the provider setup, the Release optimizer treated everything
+    /// after it as unreachable and emitted `brk` on the success path — the
+    /// SIGTRAP seen when tapping Install on iOS 16. This shape compiles.
+    private func startClassicMinimuxer(pairingFilePath: String) throws {
         guard let pairingData = FileManager.default.contents(atPath: pairingFilePath),
               !pairingData.isEmpty else {
             throw fail("classic channel: pairing file is missing or empty at \(pairingFilePath)")
@@ -381,23 +408,6 @@ final class DeviceConnection {
         guard si_minimuxer_ready() == 1 else {
             throw fail("classic channel: the in-process fake usbmuxd didn't come up on 127.0.0.1:27015")
         }
-        Engine.shared.log("Classic channel: in-process fake usbmuxd up on 127.0.0.1:27015 (bridging to 127.0.0.1, then 10.7.0.1).")
-
-        // Build a usbmuxd provider that dials our fake usbmuxd. Its
-        // get_pairing_file() comes back from the fake usbmuxd's ReadPairRecord,
-        // and Connect is bridged to 10.7.0.1:62078 (LocalDevVPN -> lockdownd).
-        let provider = try usbmuxdProvider(hostname: hostname)
-        classicProvider = provider
-        useClassic = true
-        do {
-            try verifyClassicProvider()
-        } catch {
-            idevice_provider_free(provider)
-            classicProvider = nil
-            useClassic = false
-            throw error
-        }
-        Engine.shared.log("Classic lockdown channel up via fake usbmuxd -> \(deviceIP):62078 (no RSD).")
     }
 
     /// Build a provider that speaks usbmuxd to our in-process fake usbmuxd on
