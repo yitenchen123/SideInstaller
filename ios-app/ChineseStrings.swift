@@ -128,6 +128,7 @@ let chineseStrings: [String: String] = [
 
     "Tunnel connected": "隧道已连接",
     "Tunnel off": "隧道已关闭",
+    "Local link ready": "本地直连就绪",
     "Update available": "有可用更新",
     "SideInstaller %@ is available — you're on %@.":
         "SideInstaller %@ 已发布 —— 你当前使用的是 %@。",

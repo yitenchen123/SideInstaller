@@ -358,10 +358,13 @@ final class DeviceConnection {
                         hostname: String = "SideInstaller") throws {
         disconnect()
         // On a jailbroken iPhone the app has no sandbox, so its own lockdownd
-        // is reachable on plain loopback. Try the configured address first
-        // (it may be a loopback VPN peer), then 127.0.0.1 as a fallback.
-        var candidates = [deviceIP]
-        if deviceIP != "127.0.0.1" { candidates.append("127.0.0.1") }
+        // is reachable on plain loopback. Loopback is the direct, reliable
+        // route here — try it FIRST. The configured address (a loopback-VPN
+        // peer such as 10.7.0.1) is only a fallback: dialling it can block or
+        // be refused when no such tunnel exists, which is exactly what made
+        // the install appear stuck at the local link.
+        var candidates = ["127.0.0.1"]
+        if deviceIP != "127.0.0.1" { candidates.append(deviceIP) }
         var lastError: Error?
         var connectedHost: String?
         for host in candidates {

@@ -366,6 +366,16 @@ final class Engine: ObservableObject {
             OperatingSystemVersion(majorVersion: 16, minorVersion: 7, patchVersion: 0))
     }
 
+    /// True when this device talks to its own lockdownd over the classic TCP
+    /// channel (127.0.0.1:62078) instead of an RSD tunnel. CoreDeviceProxy/RSD
+    /// only exist from iOS 17.4, so below that there is no loopback VPN tunnel
+    /// at all — every step that gates on `vpnConnected` must be skipped, or
+    /// Install waits forever for a tunnel this iOS can never open.
+    static var usesClassicChannel: Bool {
+        !ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 0))
+    }
+
     /// True when there's a pairing file on disk to connect with.
     var hasPairingFile: Bool {
         fileExistsNonEmpty(pairingFilePath ?? PairingController.pairingFilePath())
@@ -713,7 +723,9 @@ final class Engine: ObservableObject {
         // unless the run can start LocalDevVPN itself (see `ensureNetwork`).
         // Wi-Fi isn't required: without it, pairing offers Mobile Data Mode.
         refreshNetworkStatus()
-        guard tunnelAvailable else {
+        // Classic channel (iOS 16.x) tunnels to this iPhone's own lockdownd on
+        // 127.0.0.1 — no LocalDevVPN RSD tunnel is needed, so skip the gate.
+        guard Self.usesClassicChannel || tunnelAvailable else {
             // A full-tunnel VPN counts as down until its probe answers, which
             // takes half a second at most: wait for it, then decide.
             if !afterProbe, awaitsFullTunnelProbe() {
@@ -936,6 +948,14 @@ final class Engine: ObservableObject {
 
     @MainActor
     private func ensureNetwork() async throws {
+        // Classic channel: no loopback VPN/RSD tunnel is involved at all.
+        // lockdownd is reached at 127.0.0.1:62078 directly, so report the
+        // network step done instead of waiting for a tunnel that never opens.
+        if Self.usesClassicChannel {
+            log("Classic channel (iOS \(osVersionText)): skipping loopback-VPN wait — connecting straight to 127.0.0.1:62078.")
+            setStep(.network, .done)
+            return
+        }
         setStep(.network, .active)
         // With “Start LocalDevVPN when needed” on, a missing tunnel is started
         // now; if it still doesn't come up, the wait below asks for it.
@@ -1062,6 +1082,9 @@ final class Engine: ObservableObject {
     /// own error.
     @MainActor
     private func ensureLocalNetworkForImportedPairing() async {
+        // Classic channel dials 127.0.0.1 on the same device — no LAN access,
+        // so there's no Local Network prompt to trigger and no 8 s wait.
+        if Self.usesClassicChannel { return }
         guard !canSelfPair || importedPairingName != nil, !askedLocalNetwork else { return }
         askedLocalNetwork = true
         log("Checking Local Network permission — the device link needs it…")
@@ -1101,9 +1124,13 @@ final class Engine: ObservableObject {
         guard FileManager.default.fileExists(atPath: path), size > 0 else {
             throw EngineError.message(L("Pairing didn't finish — no pairing file yet."))
         }
-        log("Pairing file OK (\(size) bytes). Connecting over TCP/RSD \(ip):\(DeviceConnection.rsdPort) …")
+        if Self.usesClassicChannel {
+            log("Pairing file OK (\(size) bytes). Classic channel: connecting straight to 127.0.0.1:62078 (no RSD tunnel).")
+        } else {
+            log("Pairing file OK (\(size) bytes). Connecting over TCP/RSD \(ip):\(DeviceConnection.rsdPort) …")
+        }
         try connection.connect(deviceIP: ip, pairingFilePath: path)
-        log("Tunnel + RSD handshake established.")
+        log(Self.usesClassicChannel ? "Classic lockdown channel established." : "Tunnel + RSD handshake established.")
         log(try connection.rsdSummary())
         let info = try connection.deviceInfo()
         var dict: [String: String] = [:]
@@ -2953,6 +2980,9 @@ final class Engine: ObservableObject {
     /// it instead. Only tells anything while the tunnel is up.
     @MainActor
     func deviceIPIsUsable() -> Bool {
+        // Classic channel dials 127.0.0.1, never the tunnel's own address, so
+        // the "device IP is one of our own addresses" check doesn't apply.
+        if Self.usesClassicChannel { return true }
         let host = deviceHost
         guard NetworkStatus.isOwnAddress(host) else { return true }
         let fallback = Self.defaultDeviceIP
@@ -3513,6 +3543,11 @@ final class Engine: ObservableObject {
     /// dials once more.
     @MainActor
     private func openDeviceLink<T>(_ connect: @escaping () throws -> T) async throws -> T {
+        // Classic channel needs no tunnel, no Airplane Mode dance; connect
+        // straight to this iPhone's own lockdownd.
+        if Self.usesClassicChannel {
+            return try await onDeviceQueue(connect)
+        }
         let mode = MobileDataMode.shared
         // A kept tunnel is tried first, inside `connect`. On Wi-Fi this turns
         // Mobile Data Mode off, and the tunnel opens the usual way.

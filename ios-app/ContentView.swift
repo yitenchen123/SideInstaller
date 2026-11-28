@@ -176,6 +176,10 @@ struct ContentView: View {
     private var statusDot: some View {
         if let summary = engine.deviceSummary {
             StatusDot(text: summary, color: Theme.positive)
+        } else if Engine.usesClassicChannel {
+            // iOS 16.x uses the classic lockdown channel on 127.0.0.1 — no
+            // loopback VPN/RSD tunnel is involved, so "Tunnel off" is wrong.
+            StatusDot(text: L("Local link ready"), color: Theme.positive, idle: true)
         } else if engine.vpnConnected {
             StatusDot(text: L("Tunnel connected"), color: Theme.positive)
         } else if engine.startsVPNWhenNeeded {
