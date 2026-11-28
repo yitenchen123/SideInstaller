@@ -439,13 +439,21 @@ final class InstallActivity {
         // A task iOS only queues would start after the user stopped waiting.
         request.strategy = .fail
         taskID = identifier
-        // PATCH (26.x SDK build): the iOS 27 `submitTaskRequest` rename isn't
-        // available in the Xcode 26 SDK used to build this fork. This target
-        // device is iOS 26.3, where `submit(_:)` is the correct API anyway.
-        do {
-            try BGTaskScheduler.shared.submit(request)
-        } catch {
-            taskRefused(identifier, error)
+        if #available(iOS 27.0, *) {
+            // Not from the main thread, the header says.
+            Task.detached { [weak self] in
+                do {
+                    try await BGTaskScheduler.shared.submitTaskRequest(request)
+                } catch {
+                    await self?.taskRefused(identifier, error)
+                }
+            }
+        } else {
+            do {
+                try BGTaskScheduler.shared.submit(request)
+            } catch {
+                taskRefused(identifier, error)
+            }
         }
         return true
     }
