@@ -168,10 +168,51 @@ final class PairingController {
     /// Start the host and resolve with the pairing-file path, or throw.
     func startAndWait() async throws -> String {
         if running { throw PairingError.busy }
+
+        // PATCH (26.3 self-pairing): on iOS 17.4–26.3 there's no "Pair with
+        // SideInstaller" entry in Settings, so the RPPairing host below can't
+        // be approved. Mint a classic lockdown pair record directly on
+        // lockdownd's own port over the LocalDevVPN loopback instead. Same
+        // result — a usable pairing file at pairingFilePath() — no computer.
+        if Engine.canSelfPairByMinting {
+            return try await mintLockdownPairingFile()
+        }
+
         let paired = try await withCheckedThrowingContinuation { cont in
             begin(thisDeviceRun(continuation: cont))
         }
         return paired.path
+    }
+
+    /// PATCH (26.3 self-pairing): ask lockdownd, over the loopback VPN, to pair
+    /// directly and hand back a classic lockdown pair record, then save it as
+    /// this app's pairing file. Mirrors DeviceConnection's mint fallback but
+    /// runs from the Pairing button so it works with no pre-existing file.
+    private func mintLockdownPairingFile() async throws -> String {
+        engine.log("Pairing: minting a lockdown pair record on lockdownd (iOS < 26.4).")
+        running = true
+        defer { running = false }
+
+        // Capture plain values before leaving the main actor; Engine/connection
+        // are not Sendable, but the C calls below are safe off the main thread.
+        let ip = engine.deviceHost
+        let outPath = Self.pairingFilePath()
+        let hostID = CompositePairingFile.hostID
+        let systemBUID = CompositePairingFile.systemBUID
+        let connection = engine.connection
+        let record: Data = try await Task.detached(priority: .userInitiated) {
+            try connection.lockdownPairRecordDirect(
+                hosts: [ip, "127.0.0.1"],
+                hostID: hostID,
+                systemBUID: systemBUID,
+                hostName: "SideInstaller")
+        }.value
+
+        guard !record.isEmpty else { throw PairingError.zeroBytes }
+        try record.write(to: URL(fileURLWithPath: outPath), options: .atomic)
+        engine.log("Pairing: lockdown pair record minted (\(record.count) bytes) at \(outPath).")
+        engine.pairingStatus = L("Pairing file ready")
+        return outPath
     }
 
     /// Stop pairing this iPhone, whatever stage it's at, so no code turns up

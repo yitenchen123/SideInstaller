@@ -274,7 +274,19 @@ final class Engine {
                                    minorVersion: 0, patchVersion: 0))
     }
 
-    var canSelfPair: Bool { Engine.deviceCanSelfPair }
+    var canSelfPair: Bool { Engine.deviceCanSelfPair || Engine.canSelfPairByMinting }
+
+    /// PATCH (26.3 self-pairing): iOS 17.4–26.3 can mint a classic lockdown pair
+    /// record directly on lockdownd's own port over the LocalDevVPN loopback
+    /// (`DeviceConnection.lockdownPairRecordDirect`), with no Settings pairing
+    /// prompt and no computer. Apple closes that loopback from iOS 26.4 on, so
+    /// this window is exactly OS >= 17.4 and < 26.4, and never on iOS 27 where
+    /// RPPairing is used instead.
+    static var canSelfPairByMinting: Bool {
+        !deviceCanSelfPair && canMintLockdownRecord &&
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 0))
+    }
 
     /// True below iOS 27 on hardware that can update to it, where updating
     /// makes the computer-made pairing file unnecessary. iOS 27 runs on the

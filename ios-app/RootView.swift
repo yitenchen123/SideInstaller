@@ -580,9 +580,10 @@ struct ToolsView: View {
                         }
                         .buttonStyle(.plain, sound: .tick)
                         .cascadeItem(1)
-                        // The Pairing page generates a pairing file on-device, which
-                        // needs iOS 27+. Older iOS imports it on the Install screen.
-                        if Engine.deviceCanSelfPair {
+                        // The Pairing page generates a pairing file on-device. On
+                        // iOS 27+ that's RPPairing; on iOS 17.4–26.3 it mints a
+                        // lockdown record over LocalDevVPN (PATCH).
+                        if Engine.deviceCanSelfPair || Engine.canSelfPairByMinting {
                             NavigationLink {
                                 PairingView(manager: pairingManager)
                             } label: {
