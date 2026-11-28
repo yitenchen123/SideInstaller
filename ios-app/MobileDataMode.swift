@@ -100,7 +100,7 @@ enum MobileDataAction {
 }
 
 @MainActor
-ObservableObject
+@ObservableObject
 final class MobileDataMode {
 
     static let shared = MobileDataMode()

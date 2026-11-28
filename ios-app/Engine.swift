@@ -110,7 +110,7 @@ enum EngineError: LocalizedError {
 }
 
 /// All install logic. A singleton so the C log callback can reach it.
-ObservableObject
+@ObservableObject
 final class Engine {
 
     static let shared = Engine()
