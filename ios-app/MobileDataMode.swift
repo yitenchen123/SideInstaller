@@ -138,15 +138,15 @@ final class MobileDataMode {
     /// open is kept and reused (`DeviceConnection.keepsOpenTunnel`).
     @Published private(set) var isOn = false
 
-    @ObservationIgnored private var offerAnswer: Bool?
+    private var offerAnswer: Bool?
     /// True from Airplane Mode being on until the dial for it has ended.
-    @ObservationIgnored private var dialingInAirplaneMode = false
-    @ObservationIgnored private var cancelRequested = false
+    private var dialingInAirplaneMode = false
+    private var cancelRequested = false
     /// One blocking popup at a time: a second action's waits its turn.
-    @ObservationIgnored private var promptBusy = false
-    @ObservationIgnored private let overlay = MobileDataOverlay()
+    private var promptBusy = false
+    private let overlay = MobileDataOverlay()
     /// Takes the "you can turn it off" note away once the iPhone is online.
-    @ObservationIgnored private var noticeWatch: Task<Void, Never>?
+    private var noticeWatch: Task<Void, Never>?
 
     private init() {}
 

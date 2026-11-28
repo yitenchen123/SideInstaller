@@ -11,7 +11,7 @@ set -euo pipefail
 SIMULATOR="${SIMULATOR:-1}"
 
 # Match the app's deployment floor, or cc-rs objects trip linker warnings.
-export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.1}"
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.7}"
 # Make ~/.cargo visible to non-login shells such as Xcode's.
 # shellcheck disable=SC1090
 # Only when cargo isn't on PATH already: GitHub's macOS runner has it there,

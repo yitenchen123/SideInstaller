@@ -108,7 +108,7 @@ let appleSignInTeamCallback: SITeamCb = { ctx, teams, outBuf, bufLen in
 /// closing it stops the sign-in. Shown in the sheet the 2FA prompt uses, which
 /// it takes over once the code has gone through.
 struct TeamSheet: View {
-    @EnvironmentObject private var engine
+    @EnvironmentObject private var engine: Engine
     /// Declared so every label redraws when the language changes.
     @EnvironmentObject private var loc: Localizer
 

@@ -11,7 +11,7 @@ options:
   # own lockdownd over loopback and installs with a (computer-made) pairing
   # file. Self-pairing is still iOS 27 only.
   deploymentTarget:
-    iOS: "16.1"
+    iOS: "16.7"
   createIntermediateGroups: true
 
 settings:

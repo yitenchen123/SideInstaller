@@ -686,7 +686,7 @@ struct AppsView: View {
     /// Observed so labels redraw when the language changes.
     @EnvironmentObject private var loc: Localizer
     /// Observed for `installProgress` during a refresh.
-    @EnvironmentObject private var engine
+    @EnvironmentObject private var engine: Engine
     @ObservedObject var manager: SideloadedAppsManager
 
     @State private var showSettings = false

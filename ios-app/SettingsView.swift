@@ -4,7 +4,7 @@ import UIKit
 /// The settings sheet: occasional configuration and the activity log, kept out
 /// of the main flow.
 struct SettingsView: View {
-    @EnvironmentObject private var engine
+    @EnvironmentObject private var engine: Engine
     /// Observed for the language picker, and to redraw on language change.
     @EnvironmentObject private var loc: Localizer
     /// The saved Apple IDs the Account section manages.

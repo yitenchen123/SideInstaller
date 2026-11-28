@@ -362,7 +362,7 @@ final class Engine {
         // Classic-channel port: iOS 16.1+ can install with an imported
         // lockdown pairing file (no RSD/CoreDeviceProxy needed).
         return ProcessInfo.processInfo.isOperatingSystemAtLeast(
-            OperatingSystemVersion(majorVersion: 16, minorVersion: 1, patchVersion: 0))
+            OperatingSystemVersion(majorVersion: 16, minorVersion: 7, patchVersion: 0))
     }
 
     /// True when there's a pairing file on disk to connect with.
@@ -441,36 +441,36 @@ final class Engine {
 
     /// True once the Local Network prompt has been raised this launch, so the
     /// imported-pairing path asks at most once.
-    @ObservationIgnored private var askedLocalNetwork = false
+    private var askedLocalNetwork = false
 
-    @ObservationIgnored private var pipelineTask: Task<Void, Never>?
+    private var pipelineTask: Task<Void, Never>?
     /// The IPA download a run starts as soon as the network is up, so it runs
     /// alongside pairing and sign-in instead of after them.
-    @ObservationIgnored private var prefetch: (source: InstallSource, channel: ReleaseChannel, version: String?,
+    private var prefetch: (source: InstallSource, channel: ReleaseChannel, version: String?,
                            task: Task<String, Error>)?
     /// The Apple ID sign-in a run starts once pairing is settled, so it runs
     /// while the device link opens.
-    @ObservationIgnored private var backgroundSignIn: Task<Void, Error>?
+    private var backgroundSignIn: Task<Void, Error>?
     /// Device work a run starts once the link is open, so it overlaps sign-in,
     /// download and signing; see `startDevicePreparation`.
-    @ObservationIgnored private var devicePreparation: Task<PreparedPairing, Never>?
+    private var devicePreparation: Task<PreparedPairing, Never>?
     /// The files signing won't change, copied to the device from the downloaded
     /// IPA while signing runs; see `startPrestage`.
-    @ObservationIgnored private var prestage: Task<DeviceConnection.PrestagedBundle?, Never>?
+    private var prestage: Task<DeviceConnection.PrestagedBundle?, Never>?
     /// Runs that have ended. A background sign-in carries the count from when it
     /// started, so a 2FA request it makes after its run stopped can be declined.
     /// Main thread only.
-    @ObservationIgnored private var finishedRuns = 0
+    private var finishedRuns = 0
     /// Held while a Trust prompt has the user's attention, so a 2FA sheet waits
     /// instead of covering it.
     let attention = AttentionGate()
     /// Poll that keeps `vpnConnected` live; NWPathMonitor never fires for a
     /// loopback tunnel, which carries no default route.
-    @ObservationIgnored private var statusTimer: Timer?
+    private var statusTimer: Timer?
     /// The last probe of a full-tunnel VPN, and the one running, if any; see
     /// `fullTunnelAnswer`. Main thread only.
-    @ObservationIgnored private var lastFullTunnelProbe: (key: String, result: NetworkStatus.ProbeResult, date: Date)?
-    @ObservationIgnored private var fullTunnelProbe: (key: String, task: Task<NetworkStatus.ProbeResult, Never>)?
+    private var lastFullTunnelProbe: (key: String, result: NetworkStatus.ProbeResult, date: Date)?
+    private var fullTunnelProbe: (key: String, task: Task<NetworkStatus.ProbeResult, Never>)?
 
     /// The build installed, or being installed: the one picked, or the build
     /// of SideInstaller's own that a custom IPA turned out to be, which is set
@@ -515,7 +515,7 @@ final class Engine {
 
     // Apple ID sign-in and signing (isideload), serialized on signQueue.
     private let signQueue = DispatchQueue(label: "sideinstaller.sign")
-    @ObservationIgnored private var signSession: OpaquePointer?          // SignSession*
+    private var signSession: OpaquePointer?          // SignSession*
     /// Team ID of the signed-in account, parsed from the sign-in summary. Only
     /// apps signed by this team can be refreshed in place.
     @Published private(set) var signingTeamID: String?
@@ -542,15 +542,15 @@ final class Engine {
     /// The App ID cost a custom IPA's run is waiting on the go-ahead for.
     @Published private(set) var appIDCost: AppIDCost?
     /// Resumed with the answer to `appIDCost`: true to sign and install.
-    @ObservationIgnored private var appIDCostReply: CheckedContinuation<Bool, Never>?
+    private var appIDCostReply: CheckedContinuation<Bool, Never>?
     /// The `sideinstaller://` link waiting for the go-ahead.
     @Published private(set) var pendingLink: DeepLink?
     /// When SideStore was last asked for its pairing file, so the file it sends
     /// back can be told from one some other link brought.
-    @ObservationIgnored private var sideStorePairingRequestedAt: Date?
+    private var sideStorePairingRequestedAt: Date?
     /// When SideStore was last asked for its certificate, and whether the
     /// install that stopped on error 7460 runs again once it's in.
-    @ObservationIgnored private var sideStoreCertificateRequest: (at: Date, retryInstall: Bool)?
+    private var sideStoreCertificateRequest: (at: Date, retryInstall: Bool)?
     /// A certificate a link brought, for `RootView` to hand to the Certificates
     /// manager, which checks it against the Apple ID's own before using it.
     @Published var certificateToImport: CertificateImport?
@@ -2879,7 +2879,7 @@ final class Engine {
 
     /// Time of the last handover, so a second caller waits for it instead of
     /// opening LocalDevVPN again.
-    @ObservationIgnored private var lastVPNStartAttempt: Date?
+    private var lastVPNStartAttempt: Date?
 
     /// Opens LocalDevVPN to connect its tunnel and return. Returns false if
     /// nothing opened, so it isn't installed; whether the tunnel connects
