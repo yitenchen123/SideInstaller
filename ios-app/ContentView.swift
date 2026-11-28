@@ -281,7 +281,7 @@ struct ContentView: View {
                 sectionTitle(L("Install"), systemImage: "square.and.arrow.down")
                 // Each app with its own icon, in the menu and in the field.
                 Menu {
-                    Picker(L("Install"), selection: engine.binding(\.installSource)) {
+                    Picker(L("Install"), selection: engine.binding(\Engine.installSource)) {
                         ForEach(InstallSource.allCases) { src in
                             Label {
                                 Text(src.displayName)
@@ -320,7 +320,7 @@ struct ContentView: View {
                         if engine.installSource == .custom {
                             importControl.transition(.opacity)
                         } else {
-                            Picker(L("Release"), selection: engine.binding(\.releaseChannel)) {
+                            Picker(L("Release"), selection: engine.binding(\Engine.releaseChannel)) {
                                 ForEach(ReleaseChannel.allCases) { channel in
                                     Text(channel.displayName).tag(channel)
                                 }
@@ -744,7 +744,7 @@ struct ContentView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             Menu {
-                Picker(L("Version"), selection: engine.binding(\.selectedVersion)) {
+                Picker(L("Version"), selection: engine.binding(\Engine.selectedVersion)) {
                     Text(latestLabel(latest)).tag(ReleaseVersion?.none)
                     ForEach(catalog?.others[engine.selectedChannel] ?? []) { version in
                         Text(version.menuTitle).tag(Optional(version))

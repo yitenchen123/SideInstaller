@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Combine
+import SwiftUI
 import UIKit
 import SideInstallerFFI
 
