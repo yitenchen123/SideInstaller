@@ -305,7 +305,7 @@ async fn write_reply(
 /// A usbmuxd `Number` response (0 = success, nonzero = error).
 fn number_body(n: u64) -> Value {
     let mut d = plist::Dictionary::new();
-    d.insert("Number".to_string(), Value::Integer(n as i64));
+    d.insert("Number".to_string(), Value::Integer((n as i64).into()));
     Value::Dictionary(d)
 }
 
@@ -319,7 +319,7 @@ fn list_devices_body(udid: &str) -> Value {
 
     let mut props = plist::Dictionary::new();
     props.insert("ConnectionType".to_string(), Value::String("Network".into()));
-    props.insert("DeviceID".to_string(), Value::Integer(DEVICE_ID as i64));
+    props.insert("DeviceID".to_string(), Value::Integer((DEVICE_ID as i64).into()));
     props.insert(
         "NetworkAddress".to_string(),
         Value::Data(addr),
@@ -327,7 +327,7 @@ fn list_devices_body(udid: &str) -> Value {
     props.insert("SerialNumber".to_string(), Value::String(udid.to_string()));
 
     let mut device = plist::Dictionary::new();
-    device.insert("DeviceID".to_string(), Value::Integer(DEVICE_ID as i64));
+    device.insert("DeviceID".to_string(), Value::Integer((DEVICE_ID as i64).into()));
     device.insert("MessageType".to_string(), Value::String("Attached".into()));
     device.insert("Properties".to_string(), Value::Dictionary(props));
 
