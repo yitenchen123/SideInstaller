@@ -133,22 +133,30 @@ final class InstallActivity {
     /// run `run` ends. A change is announced before it's stored, so the engine
     /// is read a turn later.
     private func watchEngine(run: Int) {
-        let engine = Engine.shared
-        withObservationTracking {
-            _ = engine.stepStates
-            _ = engine.installProgress
-            _ = engine.isCancelling
-            _ = engine.twoFactor
-            _ = engine.teamQuestion
-            _ = engine.appIDCost
-            _ = engine.guide
-        } onChange: {
-            // `shared` lives for the app's lifetime, so holding it costs nothing.
+        if #available(iOS 17.0, *) {
+            let engine = Engine.shared
+            withObservationTracking {
+                _ = engine.stepStates
+                _ = engine.installProgress
+                _ = engine.isCancelling
+                _ = engine.twoFactor
+                _ = engine.teamQuestion
+                _ = engine.appIDCost
+                _ = engine.guide
+            } onChange: {
+                Task { @MainActor in
+                    guard self.running, self.runNumber == run else { return }
+                    self.watchEngine(run: run)
+                    self.refresh()
+                }
+            }
+        } else {
+            // iOS 16: no Observation framework; poll the live activity instead.
             Task { @MainActor in
-                guard self.running, self.runNumber == run else { return }
-                // Watching again first, so a change made while refreshing counts.
-                self.watchEngine(run: run)
-                self.refresh()
+                while self.running, self.runNumber == run {
+                    self.refresh()
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
             }
         }
     }

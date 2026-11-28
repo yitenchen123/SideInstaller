@@ -40,7 +40,7 @@ struct PairingView: View {
         }
         // Auto-scan when the tunnel connects (the user usually returns to this
         // page from the VPN app).
-        .onChange(of: engine.vpnConnected) { _, connected in
+        .onChange(of: engine.vpnConnected) { connected in
             if connected { manager.autoScan() }
         }
     }
@@ -87,7 +87,6 @@ struct PairingView: View {
                             Text(L("Pairing…"))
                         } else {
                             Image(systemName: manager.pairingFileExists ? "arrow.clockwise" : "lock.iphone")
-                                .contentTransition(.symbolEffect(.replace))
                             Text(manager.pairingFileExists ? L("Regenerate") : L("Generate pairing file"))
                         }
                     }
@@ -129,7 +128,6 @@ struct PairingView: View {
                             Text(L("Scanning"))
                         } else {
                             Image(systemName: manager.hasScanned ? "arrow.clockwise" : "magnifyingglass")
-                                .contentTransition(.symbolEffect(.replace))
                             Text(manager.hasScanned ? L("Rescan apps") : L("Scan installed apps"))
                         }
                     }

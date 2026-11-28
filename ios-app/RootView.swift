@@ -97,12 +97,12 @@ struct RootView: View {
         }
         // A link's install or pairing file ends up on the Install tab, so its
         // popup comes up over that.
-        .onChange(of: engine.pendingLink) { _, link in
+        .onChange(of: engine.pendingLink) { link in
             if link != nil { page = .install }
         }
         // A certificate a link brought is checked and imported by the same
         // manager as the Certificates page.
-        .onChange(of: engine.certificateToImport) { _, request in
+        .onChange(of: engine.certificateToImport) { request in
             guard let request else { return }
             engine.certificateToImport = nil
             certManager.importCertificate(request)
@@ -111,7 +111,7 @@ struct RootView: View {
         .popupStack(entries, onBackdropTap: backdropTap) { entry in
             card(for: entry)
         }
-        .onChange(of: popups) { old, new in
+        .onChange(of: popups) { new in
             playSound(forShown: new.filter { !old.contains($0) })
         }
         // The Install tab's revoke-and-retry runs through this same manager
@@ -119,7 +119,7 @@ struct RootView: View {
         .environmentObject(certManager)
         // When the active Apple ID changes, drop all four cached Apple sessions
         // (Side by Side's included) so none is reused for the new account.
-        .onChange(of: accounts.revision) { _, _ in
+        .onChange(of: accounts.revision) { _ in
             engine.forgetAppleSession()
             certManager.signOut()
             entitlementsManager.signOut()
@@ -142,16 +142,16 @@ struct RootView: View {
             case nil:                   EmptyView()
             }
         }
-        .onChange(of: signInSheet) { _, sheet in
+        .onChange(of: signInSheet) { sheet in
             if let sheet { shownSignInSheet = sheet }
         }
         // Which team signs is asked once per Apple ID.
-        .onChange(of: engine.teamQuestion) { old, question in
+        .onChange(of: engine.teamQuestion) { question in
             if let question, old?.request != question.request {
                 SoundEffects.play(.attention)
             }
         }
-        .onChange(of: engine.twoFactor) { old, phase in
+        .onChange(of: engine.twoFactor) { phase in
             // A code is wanted, or the one entered was turned down.
             if let phase, phase.isAsking {
                 if old?.signIn != phase.signIn {
@@ -430,7 +430,7 @@ struct TwoFactorSheet: View {
                             .font(.title2.monospacedDigit())
                             .focused($codeFocused)
                             .disabled(pending != nil)
-                            .onChange(of: code) { _, typed in
+                            .onChange(of: code) { typed in
                                 let digits = String(typed.filter(\.isNumber).prefix(6))
                                 if digits != typed { code = digits }
                             }
@@ -469,7 +469,7 @@ struct TwoFactorSheet: View {
             }
         }
         .onAppear { codeFocused = prompt.expectsCode }
-        .onChange(of: phase) { _, phase in
+        .onChange(of: phase) { phase in
             // Checking an answer disables the field, which takes the keyboard
             // away. Unfocused here too, so focusing it again below is a change.
             guard phase.isAsking else {

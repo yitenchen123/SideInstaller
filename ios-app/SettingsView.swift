@@ -549,7 +549,7 @@ private struct LogConsole: View {
             }
             .frame(height: 240)
             // The last line, not the count, which stops changing once the log is full.
-            .onChange(of: log.lines.last?.id) { _, last in
+            .onChange(of: log.lines.last?.id) { last in
                 if let last { proxy.scrollTo(last, anchor: .bottom) }
             }
         }

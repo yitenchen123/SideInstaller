@@ -1413,9 +1413,10 @@ struct LocationView: View {
 
     @State private var showSettings = false
     /// Where the map is looking, and the point under the crosshair.
-    @State private var camera: MapCameraPosition = .region(
-        MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.0090),
-                           span: MKCoordinateSpan(latitudeDelta: 0.4, longitudeDelta: 0.4)))
+    // iOS 16 port: MapCameraPosition is iOS 17+. MKCoordinateRegion works on both.
+    @State private var camera = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.0090),
+        span: MKCoordinateSpan(latitudeDelta: 0.4, longitudeDelta: 0.4))
     @State private var target = CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.0090)
     @State private var query = ""
     @State private var isSearching = false
@@ -1547,6 +1548,22 @@ struct LocationView: View {
 
     // MARK: Map
 
+    /// iOS 16 map annotations (the pre-17 MapKit API needs a concrete list).
+    private struct MapAnnotation: Identifiable {
+        let id = UUID()
+        let coordinate: CLLocationCoordinate2D
+        let color: UIColor
+    }
+    private var mapAnnotations: [MapAnnotation] {
+        var items: [MapAnnotation] = manager.stops.map {
+            MapAnnotation(coordinate: $0.coordinate, color: .systemOrange)
+        }
+        if let simulated = manager.simulated {
+            items.append(MapAnnotation(coordinate: simulated, color: .systemBlue))
+        }
+        return items
+    }
+
     private var mapCard: some View {
         PanelCard {
             VStack(alignment: .leading, spacing: 16) {
@@ -1555,30 +1572,38 @@ struct LocationView: View {
                 searchField
 
                 ZStack {
-                    Map(position: $camera) {
-                        if let route = manager.route {
-                            MapPolyline(coordinates: route.points)
-                                .stroke(Theme.accent.opacity(0.8), lineWidth: 4)
+                    if #available(iOS 17.0, *) {
+                        Map(position: .constant(.region(camera))) {
+                            if let route = manager.route {
+                                MapPolyline(coordinates: route.points)
+                                    .stroke(Theme.accent.opacity(0.8), lineWidth: 4)
+                            }
+                            if let planned = manager.plannedRoute {
+                                MapPolyline(coordinates: planned.points)
+                                    .stroke(Theme.accent.opacity(0.85), lineWidth: 5)
+                            }
+                            ForEach(Array(manager.stops.enumerated()), id: \.element.id) { index, stop in
+                                Marker(stop.name ?? LocationManager.format(stop.coordinate),
+                                       monogram: Text(verbatim: "\(index + 1)"),
+                                       coordinate: stop.coordinate)
+                                    .tint(Theme.warning)
+                            }
+                            if let simulated = manager.simulated {
+                                Marker(L("Simulated"), systemImage: "location.fill",
+                                       coordinate: simulated)
+                                    .tint(Theme.accent)
+                            }
                         }
-                        if let planned = manager.plannedRoute {
-                            MapPolyline(coordinates: planned.points)
-                                .stroke(Theme.accent.opacity(0.85), lineWidth: 5)
+                        .mapStyle(.standard(elevation: .flat))
+                        .onMapCameraChange(frequency: .continuous) { context in
+                            target = context.region.center
                         }
-                        ForEach(Array(manager.stops.enumerated()), id: \.element.id) { index, stop in
-                            Marker(stop.name ?? LocationManager.format(stop.coordinate),
-                                   monogram: Text(verbatim: "\(index + 1)"),
-                                   coordinate: stop.coordinate)
-                                .tint(Theme.warning)
+                    } else {
+                        // iOS 16: MapKit's pre-17 API. Map is read-only here;
+                        // the crosshair + coordinates cover precise placement.
+                        Map(coordinateRegion: $camera, annotationItems: mapAnnotations) { item in
+                            MapMarker(coordinate: item.coordinate, tint: item.color)
                         }
-                        if let simulated = manager.simulated {
-                            Marker(L("Simulated"), systemImage: "location.fill",
-                                   coordinate: simulated)
-                                .tint(Theme.accent)
-                        }
-                    }
-                    .mapStyle(.standard(elevation: .flat))
-                    .onMapCameraChange(frequency: .continuous) { context in
-                        target = context.region.center
                     }
                     // The pin marks the map's center, so panning moves it. A
                     // draggable annotation would conflict with the scroll view.
@@ -1729,9 +1754,9 @@ struct LocationView: View {
     /// Centers the map, and so the crosshair, on `coordinate`.
     private func moveMap(to coordinate: CLLocationCoordinate2D) {
         withAnimation(.smooth(duration: 0.4)) {
-            camera = .region(MKCoordinateRegion(
+            camera = MKCoordinateRegion(
                 center: coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)))
+                span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05))
         }
         target = coordinate
     }
@@ -2220,7 +2245,7 @@ struct LocationView: View {
         // A margin so the ends aren't under the card's rounded corners.
         let margin = max(rect.width, rect.height) * 0.15 + 200
         withAnimation(.smooth(duration: 0.4)) {
-            camera = .rect(rect.insetBy(dx: -margin, dy: -margin))
+            camera = MKCoordinateRegion(rect.insetBy(dx: -margin, dy: -margin))
         }
     }
 

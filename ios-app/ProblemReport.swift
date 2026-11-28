@@ -676,7 +676,7 @@ final class CrashDiagnostics: NSObject, ObservableObject, MXMetricManagerSubscri
         if let signal = diagnostic.signal?.int32Value {
             parts.append(signalNames[signal] ?? "signal \(signal)")
         }
-        if let reason = diagnostic.exceptionReason {
+        if #available(iOS 17.0, *), let reason = diagnostic.exceptionReason {
             parts.append("\(reason.exceptionName): \(reason.composedMessage)")
         }
         return parts.isEmpty ? "crash" : parts.joined(separator: " · ")

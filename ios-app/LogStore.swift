@@ -9,8 +9,8 @@ import Combine
 /// main thread nor the Rust thread that logged it waits on `LogRedactor`. The
 /// lines then reach `lines` on the main thread in the order they were logged,
 /// several at a time when they come quickly.
-@ObservableObject
-final class LogStore {
+// ObservableObject conformance moved to class declaration
+final class LogStore: ObservableObject {
 
     static let shared = LogStore()
 

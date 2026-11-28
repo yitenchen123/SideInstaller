@@ -91,7 +91,6 @@ struct CertsView: View {
                     Text(manager.isSignedIn ? L("Refreshing") : L("Signing in"))
                 } else {
                     Image(systemName: manager.hasLoaded ? "arrow.clockwise" : "list.bullet.rectangle")
-                        .contentTransition(.symbolEffect(.replace))
                     Text(manager.hasLoaded ? L("Refresh") : L("Load certificates"))
                 }
             }

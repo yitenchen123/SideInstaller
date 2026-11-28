@@ -157,7 +157,7 @@ struct TeamSheet: View {
             }
         }
         // Another sign-in's question starts on its own suggestion.
-        .onChange(of: question.request) { _, _ in picked = nil }
+        .onChange(of: question.request) { _ in picked = nil }
     }
 
     /// One team: its label, ticked when it's the one that would sign.

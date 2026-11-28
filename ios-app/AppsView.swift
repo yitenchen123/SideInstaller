@@ -819,7 +819,6 @@ struct AppsView: View {
                 Text(L("Reading the device"))
             } else {
                 Image(systemName: manager.hasLoaded ? "arrow.clockwise" : "iphone.and.arrow.forward")
-                    .contentTransition(.symbolEffect(.replace))
                 Text(manager.hasLoaded ? L("Reload") : L("Load apps"))
             }
         }

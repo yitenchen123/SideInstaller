@@ -397,7 +397,6 @@ struct ContentView: View {
                 } else {
                     Image(systemName: engine.customIPAName == nil
                           ? "square.and.arrow.down" : "checkmark.circle")
-                        .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(engine.customIPAName == nil ? Color.secondary : Theme.accent)
                 }
                 Text(importLabel)
@@ -527,7 +526,7 @@ struct ContentView: View {
             Button(L("Yes"), role: .destructive) { engine.cancelOneClick() }
             Button(L("No"), role: .cancel) { }
         }
-        .onChange(of: engine.isRunning) { _, running in
+        .onChange(of: engine.isRunning) { running in
             // A run that ended by itself leaves nothing to cancel.
             if !running { confirmingCancel = false }
         }
@@ -554,7 +553,6 @@ struct ContentView: View {
     private var installLabel: some View {
         HStack(spacing: 8) {
             Image(systemName: engine.finished ? "arrow.clockwise" : "square.and.arrow.down")
-                .contentTransition(.symbolEffect(.replace))
             Text(engine.finished ? L("Reinstall") : L("Install %@", installTargetName))
         }
     }
@@ -676,7 +674,6 @@ struct ContentView: View {
                 } else {
                     Image(systemName: engine.importedPairingName == nil
                           ? "square.and.arrow.down" : "checkmark.circle")
-                        .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(engine.importedPairingName == nil ? Color.secondary : Theme.accent)
                 }
                 Text(engine.importedPairingName ?? L("Import pairing file"))
@@ -865,7 +862,6 @@ struct ContentView: View {
                 Text("\(Int(engine.overallProgress * 100))%")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(progressTint)
-                    .contentTransition(.numericText(value: engine.overallProgress))
                     .animation(.smooth(duration: 0.3), value: engine.overallProgress)
                 stepsDisclosure
                 // Only a run in flight can be cancelled.
@@ -1400,7 +1396,7 @@ private struct PressReportingButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .onChange(of: configuration.isPressed) { _, pressed in isPressed = pressed }
+            .onChange(of: configuration.isPressed) { pressed in isPressed = pressed }
     }
 }
 
@@ -1559,7 +1555,6 @@ struct StepNode: View {
             Image(systemName: iconName)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(color)
-                .contentTransition(.symbolEffect(.replace))
                 .transition(.opacity)
         }
     }
@@ -1612,7 +1607,6 @@ private struct StepBadge: View {
             Text("\(Int(installProgress * 100))%")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(Theme.accent)
-                .contentTransition(.numericText(value: installProgress))
                 .animation(.smooth(duration: 0.3), value: installProgress)
                 .transition(.opacity)
         } else if state == .waiting {

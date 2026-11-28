@@ -72,7 +72,6 @@ struct JITView: View {
                         Text(L("%@ of JIT memory prepared", Self.format(bytes: status.preparedBytes)))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Theme.positive)
-                            .contentTransition(.numericText())
                     }
                     if status.phase == .attached {
                         Button(role: .destructive) { manager.quit() } label: {
@@ -110,7 +109,6 @@ struct JITView: View {
                     Text(manager.isPairing ? L("Pairing…") : L("Reading the device"))
                 } else {
                     Image(systemName: manager.hasLoaded ? "arrow.clockwise" : "list.bullet.rectangle")
-                        .contentTransition(.symbolEffect(.replace))
                     Text(manager.hasLoaded ? L("Refresh") : L("Load apps"))
                 }
             }

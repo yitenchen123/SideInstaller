@@ -1932,7 +1932,7 @@ struct SideBySideView: View {
                 .padding(20)
                 .pageColumn()
             }
-            .onChange(of: manager.stage) { _, _ in
+            .onChange(of: manager.stage) { _ in
                 focus = nil
                 showsAddressProblem = false
                 withAnimation(.smooth(duration: 0.3)) { scroller.scrollTo(Self.top, anchor: .top) }
@@ -1973,25 +1973,25 @@ struct SideBySideView: View {
             Button(L("Yes"), role: .destructive) { manager.cancel() }
             Button(L("No"), role: .cancel) { }
         }
-        .onChange(of: manager.isRunning) { _, running in
+        .onChange(of: manager.isRunning) { running in
             // A run that ended by itself leaves nothing to cancel.
             if !running { confirmingCancel = false }
         }
         // What the run needs from them, and how it ended, as the other pages'
         // popups sound.
-        .onChange(of: manager.pairingInSettings) { _, waiting in
+        .onChange(of: manager.pairingInSettings) { waiting in
             if waiting { SoundEffects.play(.attention) }
         }
-        .onChange(of: manager.pairingPIN) { old, pin in
+        .onChange(of: manager.pairingPIN) { pin in
             if pin != nil, old == nil { SoundEffects.play(.attention) }
         }
-        .onChange(of: manager.waitingForTrust) { _, waiting in
+        .onChange(of: manager.waitingForTrust) { waiting in
             if waiting { SoundEffects.play(.attention) }
         }
-        .onChange(of: manager.finished) { _, done in
+        .onChange(of: manager.finished) { done in
             if done { SoundEffects.play(.success) }
         }
-        .onChange(of: manager.lastError) { _, error in
+        .onChange(of: manager.lastError) { error in
             if error != nil { SoundEffects.play(.error) }
         }
     }
@@ -2168,7 +2168,6 @@ struct SideBySideView: View {
                         } else {
                             Image(systemName: manager.customIPA == nil
                                   ? "square.and.arrow.down" : "checkmark.circle")
-                                .contentTransition(.symbolEffect(.replace))
                                 .foregroundStyle(manager.customIPA == nil ? Color.secondary : Theme.accent)
                         }
                         Text(manager.isImportingIPA ? L("Importing…")
@@ -2261,8 +2260,8 @@ struct SideBySideView: View {
                 .animation(.smooth(duration: 0.2), value: addressReady)
                 .cascadeItem(2)
         }
-        .onChange(of: manager.targetIP) { _, _ in showsAddressProblem = false }
-        .onChange(of: manager.knowsAddress) { _, knows in
+        .onChange(of: manager.targetIP) { _ in showsAddressProblem = false }
+        .onChange(of: manager.knowsAddress) { knows in
             showsAddressProblem = false
             // Into the field once it has slid in.
             guard knows, manager.targetIP.isEmpty else { return }
@@ -2661,7 +2660,6 @@ struct SideBySideView: View {
                     Text("\(Int(manager.overallProgress * 100))%")
                         .font(.headline.monospacedDigit())
                         .foregroundStyle(progressTint)
-                        .contentTransition(.numericText(value: manager.overallProgress))
                         .animation(.smooth(duration: 0.3), value: manager.overallProgress)
                     if manager.isRunning {
                         cancelButton
@@ -2983,7 +2981,6 @@ private struct AppChoiceCard: View {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(selected ? Theme.accent : Theme.muted)
-                    .contentTransition(.symbolEffect(.replace))
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -3037,7 +3034,6 @@ private struct OptionRow: View {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(selected ? Theme.accent : Theme.muted)
-                    .contentTransition(.symbolEffect(.replace))
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -3126,7 +3122,6 @@ private struct SideBySideStepRow: View {
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
                         .transition(.opacity)
                 }
                 if !isLast { Spacer(minLength: 12) }

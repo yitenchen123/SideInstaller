@@ -475,7 +475,6 @@ struct EntitlementsView: View {
                     Text(manager.teamSummary == nil ? L("Signing in") : L("Refreshing"))
                 } else {
                     Image(systemName: manager.hasLoaded ? "arrow.clockwise" : "list.bullet.rectangle")
-                        .contentTransition(.symbolEffect(.replace))
                     Text(manager.hasLoaded ? L("Refresh") : L("Load apps"))
                 }
             }

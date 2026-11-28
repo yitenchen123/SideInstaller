@@ -499,7 +499,6 @@ struct CopyLogsButton: View {
         } label: {
             Label(copied ? L("Copied") : L("Copy logs"),
                   systemImage: copied ? "checkmark" : "doc.on.doc")
-                .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(SecondaryButtonStyle(), sound: .rise)
         .animation(.smooth(duration: 0.2), value: copied)
@@ -798,7 +797,7 @@ private struct SecondaryButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
 
     private var isSmall: Bool { controlSize == .small || controlSize == .mini }
-    private var isLarge: Bool { controlSize == .large || controlSize == .extraLarge }
+    private var isLarge: Bool { controlSize == .large }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: isSmall ? 8 : Theme.controlRadius, style: .continuous)
@@ -817,7 +816,7 @@ private struct SecondaryButtonBody: View {
     private var height: CGFloat {
         switch controlSize {
         case .mini, .small:       32
-        case .large, .extraLarge: 52
+        case .large: 52
         default:                  44
         }
     }

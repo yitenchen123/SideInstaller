@@ -645,7 +645,6 @@ struct SourcesView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: showAdd ? "xmark" : "plus")
-                        .contentTransition(.symbolEffect(.replace))
                     Text(L("Add a source"))
                 }
                 .font(.subheadline.weight(.medium))

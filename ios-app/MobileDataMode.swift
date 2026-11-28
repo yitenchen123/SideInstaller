@@ -100,8 +100,8 @@ enum MobileDataAction {
 }
 
 @MainActor
-@ObservableObject
-final class MobileDataMode {
+// ObservableObject conformance moved to class declaration
+final class MobileDataMode: ObservableObject {
 
     static let shared = MobileDataMode()
 
