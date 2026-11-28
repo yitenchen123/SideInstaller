@@ -33,7 +33,7 @@ struct SideInstallerApp: App {
             ZStack {
                 if hasAcceptedTOS && hasCompletedAccountSetup {
                     RootView()
-                        .environment(engine)
+                        .environmentObject(engine)
                         .environmentObject(updateChecker)
                         .environmentObject(localizer)
                         .environmentObject(accounts)

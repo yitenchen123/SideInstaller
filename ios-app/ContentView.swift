@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The Install screen: an Apple ID, a build, and a step timeline while it runs.
 struct ContentView: View {
-    @Environment(Engine.self) private var engine
+    @EnvironmentObject private var engine
     @EnvironmentObject private var updateChecker: UpdateChecker
     /// Observed so labels redraw when the language changes.
     @EnvironmentObject private var loc: Localizer
@@ -996,7 +996,7 @@ struct ContentView: View {
 struct InstallPopup: View {
     let popup: Engine.Popup
 
-    @Environment(Engine.self) private var engine
+    @EnvironmentObject private var engine
     /// Observed so labels redraw when the language changes.
     @EnvironmentObject private var loc: Localizer
     /// Shared with the Certificates page; revoke-and-retry runs through it.

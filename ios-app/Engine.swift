@@ -1,6 +1,6 @@
 import Foundation
 import Network
-import Observation
+import Combine
 import UIKit
 import SideInstallerFFI
 
@@ -110,7 +110,7 @@ enum EngineError: LocalizedError {
 }
 
 /// All install logic. A singleton so the C log callback can reach it.
-@Observable
+ObservableObject
 final class Engine {
 
     static let shared = Engine()
@@ -123,7 +123,7 @@ final class Engine {
     var applePassword: String { AccountStore.shared.activePassword }
     /// Anisette server in use: the one picked in Settings or, with Auto on,
     /// the one the last successful sign-in used. Persisted.
-    var anisetteURL: String = Engine.savedAnisetteURL() {
+    @Published var anisetteURL: String = Engine.savedAnisetteURL() {
         didSet {
             guard anisetteURL != oldValue else { return }
             UserDefaults.standard.set(anisetteURL, forKey: Engine.anisetteURLKey)
@@ -136,7 +136,7 @@ final class Engine {
     /// of how likely they are to work, from `anisetteURL` (see
     /// `anisetteCandidates`). Off, the server picked there is the only one
     /// tried. On by default, as every sign-in tried them all before 1.6.
-    var anisetteAuto: Bool =
+    @Published var anisetteAuto: Bool =
         (UserDefaults.standard.object(forKey: Engine.anisetteAutoKey) as? Bool) ?? true {
         didSet {
             guard anisetteAuto != oldValue else { return }
@@ -164,12 +164,12 @@ final class Engine {
         return start.address
     }
     /// Servers for the picker; a bundled snapshot until the live list loads.
-    private(set) var anisetteServers: [AnisetteServer] = AnisetteServer.bundledDefaults
+    @Published private(set) var anisetteServers: [AnisetteServer] = AnisetteServer.bundledDefaults
     /// "Start LocalDevVPN when needed" setting: whatever needs the tunnel starts
     /// LocalDevVPN when it's down, instead of asking for it. On by default.
     /// Stored here (not `@AppStorage`) so the engine and the Settings toggle
     /// share one value.
-    var autoStartVPN: Bool =
+    @Published var autoStartVPN: Bool =
         (UserDefaults.standard.object(forKey: Engine.autoStartVPNKey) as? Bool) ?? true {
         didSet {
             guard autoStartVPN != oldValue else { return }
@@ -187,7 +187,7 @@ final class Engine {
     /// Settings › Activity Log › Verbose logging: idevice's DEBUG lines, every
     /// plist, XPC message and pairing step exchanged with iOS, go into the log.
     /// Off by default, since they quickly fill it.
-    var verboseLogging: Bool = UserDefaults.standard.bool(forKey: Engine.verboseLoggingKey) {
+    @Published var verboseLogging: Bool = UserDefaults.standard.bool(forKey: Engine.verboseLoggingKey) {
         didSet {
             guard verboseLogging != oldValue else { return }
             UserDefaults.standard.set(verboseLogging, forKey: Engine.verboseLoggingKey)
@@ -201,16 +201,16 @@ final class Engine {
     static let verboseLoggingKey = "verboseLogging"
 
     // The loopback VPN's device-side IP; configurable in Advanced.
-    var deviceIP: String = Engine.defaultDeviceIP
+    @Published var deviceIP: String = Engine.defaultDeviceIP
     /// Device IP's default: LocalDevVPN's far end of the tunnel.
     static let defaultDeviceIP = "10.7.0.1"
     /// `deviceIP` normalized to a dialable host, e.g. `10.7.0.1/32` → `10.7.0.1`.
     var deviceHost: String { NetworkStatus.host(deviceIP) }
     // Which build to install (SideStore, LiveContainer + SideStore, Madeira, or
     // an imported IPA).
-    var installSource: InstallSource = .sideStore
+    @Published var installSource: InstallSource = .sideStore
     // Which release track to pull that build from (stable or nightly).
-    var releaseChannel: ReleaseChannel = .stable
+    @Published var releaseChannel: ReleaseChannel = .stable
     /// The track the selected build is installed from: the picked one, or the
     /// only one the build offers.
     var selectedChannel: ReleaseChannel {
@@ -224,13 +224,13 @@ final class Engine {
     /// Builds whose stable channel waits for a first release (Madeira, until
     /// 0.2.0) that GitHub has shown is out. Remembered across launches and
     /// checked again whenever the build is picked (`checkStableRelease`).
-    private(set) var stableReleased: Set<InstallSource> =
+    @Published private(set) var stableReleased: Set<InstallSource> =
         Set((UserDefaults.standard.stringArray(forKey: Engine.stableReleasedKey) ?? [])
             .compactMap(InstallSource.init(rawValue:)))
     private static let stableReleasedKey = "stableReleased"
     /// Versions picked under Advanced, per build and channel; a missing entry
     /// installs the latest release. Not persisted, like the channel.
-    private var pickedVersions: [InstallSource: [ReleaseChannel: ReleaseVersion]] = [:]
+    @Published private var pickedVersions: [InstallSource: [ReleaseChannel: ReleaseVersion]] = [:]
 
     /// The version picked for the selected build and channel; nil installs the
     /// latest release.
@@ -240,20 +240,20 @@ final class Engine {
     }
 
     /// Each build's releases, listed by the version picker under Advanced.
-    private(set) var releaseCatalogs: [InstallSource: ReleaseCatalog] = [:]
+    @Published private(set) var releaseCatalogs: [InstallSource: ReleaseCatalog] = [:]
     /// The build whose releases are being fetched, if any.
-    private(set) var loadingCatalog: InstallSource?
+    @Published private(set) var loadingCatalog: InstallSource?
     /// Why the last fetch of a build's releases failed.
-    private(set) var catalogErrors: [InstallSource: String] = [:]
+    @Published private(set) var catalogErrors: [InstallSource: String] = [:]
 
     // MARK: Plain-text status readouts
 
     /// Loopback-tunnel state, polled by `startStatusMonitor`.
-    var vpnConnected: Bool = false
+    @Published var vpnConnected: Bool = false
     /// Wi-Fi (`en0`) state, polled alongside the tunnel.
-    var wifiConnected: Bool = false
-    var vpnStatus: String = "unknown"
-    var wifiStatus: String = "unknown"
+    @Published var wifiConnected: Bool = false
+    @Published var vpnStatus: String = "unknown"
+    @Published var wifiStatus: String = "unknown"
 
     /// Minimum iOS that can create its own pairing file (RPPairing host and the
     /// Settings pairing prompt).
@@ -378,66 +378,66 @@ final class Engine {
 
     /// Filename of the imported pairing file, if the one on disk was imported.
     /// Persisted across launches.
-    private(set) var importedPairingName: String? =
+    @Published private(set) var importedPairingName: String? =
         UserDefaults.standard.string(forKey: Engine.importedPairingNameKey)
     /// True while a picked pairing file is being read in.
-    private(set) var isImportingPairing = false
+    @Published private(set) var isImportingPairing = false
 
     static let importedPairingNameKey = "importedPairingFileName"
-    var pairingStatus: String = L("not paired")
-    var signInStatus: String = "signed out"
+    @Published var pairingStatus: String = L("not paired")
+    @Published var signInStatus: String = "signed out"
 
     // Path to the pairing file in use (generated by RPPairing or imported).
-    var pairingFilePath: String?
+    @Published var pairingFilePath: String?
 
     // MARK: One-click orchestration state
 
     /// Per-step status, behind the checklist and progress bar.
-    var stepStates: [Step: StepState] = Dictionary(
+    @Published var stepStates: [Step: StepState] = Dictionary(
         uniqueKeysWithValues: Step.allCases.map { ($0, .pending) })
 
     /// Install percentage (0…1) streamed from installation_proxy.
-    var installProgress: Double = 0
+    @Published var installProgress: Double = 0
 
     /// The pairing PIN to display prominently, when one has been issued.
-    var pairingPIN: String?
+    @Published var pairingPIN: String?
 
     /// Short human summary of the connected device, e.g. "iPhone · iOS 17.5".
-    var deviceSummary: String?
+    @Published var deviceSummary: String?
 
     /// The connected iPhone's UDID and name, from the lockdown handshake.
-    private(set) var deviceUDID: String?
-    private(set) var deviceName: String?
+    @Published private(set) var deviceUDID: String?
+    @Published private(set) var deviceName: String?
 
     /// The current contextual instruction card (nil = none).
-    var guide: Guide?
+    @Published var guide: Guide?
 
     /// True when signing stopped on error 7460; offers revoke-and-retry.
-    var certConflict: Bool = false
+    @Published var certConflict: Bool = false
 
     /// True while the one-click pipeline is running.
-    var isRunning: Bool = false
+    @Published var isRunning: Bool = false
 
     /// True from a cancel until the run stops, which waits for the step in
     /// flight to reach a safe point.
-    private(set) var isCancelling: Bool = false
+    @Published private(set) var isCancelling: Bool = false
 
     /// Set when the pipeline stops on an error; cleared on a new run.
-    var lastError: String?
+    @Published var lastError: String?
 
     /// Set once the whole pipeline has completed successfully.
-    var finished: Bool = false
+    @Published var finished: Bool = false
 
     /// What this run put into Madeira, so the last steps can say what's there.
-    private var madeiraHandoff = MadeiraHandoff()
+    @Published private var madeiraHandoff = MadeiraHandoff()
     /// True once this run put the pairing file into AltStore, whose Remote
     /// AltServer setup then skips pairing.
-    private var altStoreHoldsPairing = false
+    @Published private var altStoreHoldsPairing = false
 
     /// Set when the success popup, or the LiveContainer certificate popup, is
     /// closed; a new run brings them back.
-    private var successClosed = false
-    private var liveContainerImportClosed = false
+    @Published private var successClosed = false
+    @Published private var liveContainerImportClosed = false
 
     /// True once the Local Network prompt has been raised this launch, so the
     /// imported-pairing path asks at most once.
@@ -518,33 +518,33 @@ final class Engine {
     @ObservationIgnored private var signSession: OpaquePointer?          // SignSession*
     /// Team ID of the signed-in account, parsed from the sign-in summary. Only
     /// apps signed by this team can be refreshed in place.
-    private(set) var signingTeamID: String?
-    var downloadedIPAPath: String?
+    @Published private(set) var signingTeamID: String?
+    @Published var downloadedIPAPath: String?
     // Source, channel and picked version (nil: latest) the current download
     // corresponds to.
-    private var downloadedSource: InstallSource?
-    private var downloadedChannel: ReleaseChannel?
-    private var downloadedVersion: String?
+    @Published private var downloadedSource: InstallSource?
+    @Published private var downloadedChannel: ReleaseChannel?
+    @Published private var downloadedVersion: String?
     /// For a custom IPA, the build of SideInstaller's own it is, if it is one
     /// (`IPALibrary.knownSource`).
-    private var recognizedSource: InstallSource?
-    var signedAppPath: String?
+    @Published private var recognizedSource: InstallSource?
+    @Published var signedAppPath: String?
     /// CFBundleDisplayName read off the signed bundle.
-    private(set) var signedDisplayName: String?
+    @Published private(set) var signedDisplayName: String?
     /// Filename of the IPA imported for `InstallSource.custom`, if any.
-    private(set) var customIPAName: String?
+    @Published private(set) var customIPAName: String?
     /// The build of SideInstaller's own that the imported IPA is, if it is one.
-    private(set) var customIPABuild: InstallSource?
+    @Published private(set) var customIPABuild: InstallSource?
     /// True while a picked IPA is being copied in.
-    private(set) var isImportingIPA = false
+    @Published private(set) var isImportingIPA = false
     /// Download progress of a link import (0…1); nil for file imports.
-    private(set) var importProgress: Double?
+    @Published private(set) var importProgress: Double?
     /// The App ID cost a custom IPA's run is waiting on the go-ahead for.
-    private(set) var appIDCost: AppIDCost?
+    @Published private(set) var appIDCost: AppIDCost?
     /// Resumed with the answer to `appIDCost`: true to sign and install.
     @ObservationIgnored private var appIDCostReply: CheckedContinuation<Bool, Never>?
     /// The `sideinstaller://` link waiting for the go-ahead.
-    private(set) var pendingLink: DeepLink?
+    @Published private(set) var pendingLink: DeepLink?
     /// When SideStore was last asked for its pairing file, so the file it sends
     /// back can be told from one some other link brought.
     @ObservationIgnored private var sideStorePairingRequestedAt: Date?
@@ -553,7 +553,7 @@ final class Engine {
     @ObservationIgnored private var sideStoreCertificateRequest: (at: Date, retryInstall: Bool)?
     /// A certificate a link brought, for `RootView` to hand to the Certificates
     /// manager, which checks it against the Apple ID's own before using it.
-    var certificateToImport: CertificateImport?
+    @Published var certificateToImport: CertificateImport?
 
     /// Lets one Apple ID sign-in talk to Apple at a time, whichever feature
     /// started it.
@@ -562,12 +562,12 @@ final class Engine {
     // 2FA bridge: a sign-in's FFI callback blocks until the sheet answers its
     // request.
     /// What the two-factor sheet shows; nil while no sign-in is asking.
-    private(set) var twoFactor: TwoFactorPhase?
+    @Published private(set) var twoFactor: TwoFactorPhase?
     private let twoFactorRequests = TwoFactorRequests(markingCancelled: { $0.markTwoFactorCancelled() })
     // Team bridge: likewise for which developer team signs, when the Apple ID
     // is on more than one and none of them was picked yet.
     /// What the team sheet shows; nil while no sign-in is asking.
-    private(set) var teamQuestion: TeamQuestion?
+    @Published private(set) var teamQuestion: TeamQuestion?
     private let teamRequests = TeamRequests(markingCancelled: { $0.markTeamQuestionCancelled() })
 
     private init() {
@@ -3252,7 +3252,7 @@ final class Engine {
     /// Bumped each time SideInstaller comes back to the front. Apps installed
     /// or deleted meanwhile aren't observed, so what looks them up reads this
     /// first, and the views showing it redraw then.
-    private(set) var foregroundVisits = 0
+    @Published private(set) var foregroundVisits = 0
 
     /// True unless the app opening `scheme://` links is known to be missing,
     /// read again each time SideInstaller is back in front.

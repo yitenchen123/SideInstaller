@@ -1,4 +1,4 @@
-import Observation
+import Combine
 import SwiftUI
 import UIKit
 
@@ -100,7 +100,7 @@ enum MobileDataAction {
 }
 
 @MainActor
-@Observable
+ObservableObject
 final class MobileDataMode {
 
     static let shared = MobileDataMode()
@@ -132,11 +132,11 @@ final class MobileDataMode {
         case mobileData
     }
 
-    private(set) var prompt: Prompt?
-    private(set) var waiting: Waiting?
+    @Published private(set) var prompt: Prompt?
+    @Published private(set) var waiting: Waiting?
     /// True from the first yes until Wi-Fi is back. While it is, the tunnel
     /// open is kept and reused (`DeviceConnection.keepsOpenTunnel`).
-    private(set) var isOn = false
+    @Published private(set) var isOn = false
 
     @ObservationIgnored private var offerAnswer: Bool?
     /// True from Airplane Mode being on until the dial for it has ended.

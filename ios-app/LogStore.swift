@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 
 /// The activity log: every line Swift and the Rust core log, redacted, for the
 /// console in Settings, Copy logs and problem reports.
@@ -9,7 +9,7 @@ import Observation
 /// main thread nor the Rust thread that logged it waits on `LogRedactor`. The
 /// lines then reach `lines` on the main thread in the order they were logged,
 /// several at a time when they come quickly.
-@Observable
+ObservableObject
 final class LogStore {
 
     static let shared = LogStore()
@@ -21,7 +21,7 @@ final class LogStore {
     }
 
     /// The lines kept, oldest first. Changes on the main thread only.
-    private(set) var lines: [Entry] = []
+    @Published private(set) var lines: [Entry] = []
 
     /// How many lines to keep; the oldest are dropped first.
     private static let maxLines = 2000
