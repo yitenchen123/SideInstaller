@@ -362,52 +362,28 @@ final class DeviceConnection {
                         hostname: String = "SideInstaller") throws {
         disconnect()
 
-        // Start the in-process fake usbmuxd with the imported pairing file.
-        try startClassicMinimuxer(pairingFilePath: pairingFilePath)
-
-        // Build a usbmuxd provider that dials our fake usbmuxd. Its
-        // get_pairing_file() comes back from the fake usbmuxd's ReadPairRecord,
-        // and Connect is bridged to the local service port (LocalDevVPN when
-        // the sandbox blocks loopback).
-        let provider = try usbmuxdProvider(hostname: hostname)
-        classicProvider = provider
-        useClassic = true
-        do {
-            try verifyClassicProvider()
-        } catch {
-            idevice_provider_free(provider)
-            classicProvider = nil
-            useClassic = false
-            throw error
-        }
-    }
-
-    /// Starts the in-process fake usbmuxd from the pairing file and waits until
-    /// its listener is up.
-    ///
-    /// Kept out of `connectClassic` on purpose: with the log call directly
-    /// before the provider setup, the Release optimizer treated everything
-    /// after it as unreachable and emitted `brk` on the success path — the
-    /// SIGTRAP seen when tapping Install on iOS 16. This shape compiles.
-    private func startClassicMinimuxer(pairingFilePath: String) throws {
-        guard let pairingData = FileManager.default.contents(atPath: pairingFilePath),
-              !pairingData.isEmpty else {
-            throw fail("classic channel: pairing file is missing or empty at \(pairingFilePath)")
-        }
-        let startError = pairingData.withUnsafeBytes { raw -> UnsafeMutablePointer<CChar>? in
-            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
-                return si_minimuxer_start(nil, 0)
+        // The fake usbmuxd and the provider that dials it are built in Rust in
+        // one call. Built here in Swift, the Release optimizer deleted every
+        // statement after the first call and left a `brk` on the success path —
+        // the SIGTRAP seen when tapping Install on iOS 16.
+        var rawProvider: UnsafeMutableRawPointer?
+        var errorMessage: UnsafeMutablePointer<CChar>?
+        let status = pairingFilePath.withCString { path in
+            hostname.withCString { label in
+                si_classic_provider_start(path, label, &rawProvider, &errorMessage)
             }
-            return si_minimuxer_start(base, pairingData.count)
         }
-        if let startError {
-            let msg = String(cString: startError)
-            si_string_free(startError)
-            throw fail(msg)
+        if status != 0 {
+            let message = errorMessage.map { String(cString: $0) }
+                ?? "classic channel: setup failed (code \(status))"
+            if let errorMessage { si_string_free(errorMessage) }
+            throw fail(message)
         }
-        guard si_minimuxer_ready() == 1 else {
-            throw fail("classic channel: the in-process fake usbmuxd didn't come up on 127.0.0.1:27015")
+        guard let rawProvider else {
+            throw fail("classic channel: the Rust core returned no provider")
         }
+        classicProvider = OpaquePointer(rawProvider)
+        useClassic = true
     }
 
     /// Build a provider that speaks usbmuxd to our in-process fake usbmuxd on

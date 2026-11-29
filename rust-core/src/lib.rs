@@ -5,7 +5,7 @@
 
 // Link idevice's C FFI crate so its `#[no_mangle]` symbols are exported to
 // Swift. Aliased to `_` because only the exports are used.
-extern crate idevice_ffi as _;
+extern crate idevice_ffi;
 
 mod account;
 mod apple_session;
@@ -110,6 +110,92 @@ pub extern "C" fn si_minimuxer_ready() -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// Starts the fake usbmuxd from the pairing file at `pairing_path` and builds
+/// the usbmuxd provider that dials it, in one C call.
+///
+/// Swift used to do these steps itself, but the Release optimizer kept
+/// deleting everything after the first call in `connectClassic` and leaving a
+/// `brk` on the success path (the SIGTRAP seen when tapping Install). Keeping
+/// the setup here takes it out of the Swift optimizer's reach.
+///
+/// Returns 0 and stores the provider in `out_provider` on success; otherwise
+/// returns 1 and stores a heap message in `out_error` (free with
+/// `si_string_free`).
+///
+/// # Safety
+/// `pairing_path` and `label` must be NUL-terminated (or NULL for `label`);
+/// `out_provider` must be writable; `out_error` may be NULL.
+#[no_mangle]
+pub unsafe extern "C" fn si_classic_provider_start(
+    pairing_path: *const c_char,
+    label: *const c_char,
+    out_provider: *mut *mut c_void,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    if pairing_path.is_null() || out_provider.is_null() {
+        classic_error(out_error, "classic channel: missing pairing path or output slot".to_string());
+        return 1;
+    }
+    let path = match std::ffi::CStr::from_ptr(pairing_path).to_str() {
+        Ok(p) => p.to_string(),
+        Err(_) => {
+            classic_error(out_error, "classic channel: pairing path is not UTF-8".to_string());
+            return 1;
+        }
+    };
+    let label = if label.is_null() {
+        "SideInstaller".to_string()
+    } else {
+        std::ffi::CStr::from_ptr(label)
+            .to_str()
+            .unwrap_or("SideInstaller")
+            .to_string()
+    };
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            classic_error(out_error, format!("classic channel: reading {path} failed: {e}"));
+            return 1;
+        }
+    };
+    if bytes.is_empty() {
+        classic_error(out_error, format!("classic channel: pairing file is empty at {path}"));
+        return 1;
+    }
+    if let Err(e) = fake_usbmuxd::start(&bytes) {
+        classic_error(out_error, format!("minimuxer: {e}"));
+        return 1;
+    }
+    let udid = match fake_usbmuxd::pairing_udid(&bytes) {
+        Ok(u) => u,
+        Err(e) => {
+            classic_error(out_error, format!("classic channel: {e}"));
+            return 1;
+        }
+    };
+    let addr = idevice::usbmuxd::UsbmuxdAddr::TcpSocket(std::net::SocketAddr::from((
+        [127, 0, 0, 1],
+        fake_usbmuxd::LISTEN_PORT,
+    )));
+    let provider = idevice::provider::UsbmuxdProvider {
+        addr,
+        tag: 1,
+        udid,
+        device_id: 420,
+        label,
+    };
+    let handle = idevice_ffi::provider::IdeviceProviderHandle(Box::new(provider));
+    *out_provider = Box::into_raw(Box::new(handle)) as *mut c_void;
+    0
+}
+
+/// Writes `message` to `out_error` when the caller asked for one.
+unsafe fn classic_error(out_error: *mut *mut c_char, message: String) {
+    if !out_error.is_null() {
+        *out_error = cstr(message);
     }
 }
 

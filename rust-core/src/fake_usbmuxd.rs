@@ -128,7 +128,7 @@ pub fn start(pairing_file: &[u8]) -> Result<(), String> {
 
 /// Pull the UDID out of the pairing plist; that's what a usbmuxd device list
 /// advertises as SerialNumber and what ReadPairRecord is keyed by.
-fn pairing_udid(bytes: &[u8]) -> Result<String, String> {
+pub fn pairing_udid(bytes: &[u8]) -> Result<String, String> {
     let value: Value = plist::from_bytes(bytes)
         .map_err(|e| format!("pairing file is not a plist: {e}"))?;
     value

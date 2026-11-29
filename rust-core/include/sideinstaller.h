@@ -53,6 +53,16 @@ char *si_minimuxer_start(const uint8_t *pairing, size_t len);
 // 1 when the fake usbmuxd listener is up, 0 otherwise.
 int32_t si_minimuxer_ready(void);
 
+// Starts the fake usbmuxd from the pairing file at `pairing_path` and builds
+// the usbmuxd provider that dials it, all in one call (the Swift Release
+// optimizer used to delete the provider setup that followed this work).
+// 0 on success, with the provider handle in *out_provider; nonzero on failure,
+// with a heap message in *out_error to free with si_string_free().
+int32_t si_classic_provider_start(const char *pairing_path,
+                                  const char *label,
+                                  void **out_provider,
+                                  char **out_error);
+
 // ---------------------------------------------------------------------------
 // Pairing — RPPairing host (STEP 2)
 // ---------------------------------------------------------------------------
