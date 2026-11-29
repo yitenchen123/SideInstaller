@@ -387,11 +387,14 @@ async fn bridge_to_peer(mut client: TcpStream, port: u16) -> io::Result<()> {
     //    *port*, but lockdownd also listens on the Wi-Fi address, which the
     //    sandbox allows. No VPN needed.
     // 3. 10.7.0.1 — LocalDevVPN's mirror, for when 1 and 2 are both denied.
-    let mut targets: Vec<Ipv4Addr> = vec![DIRECT];
-    for ip in local_ipv4_addresses() {
-        if ip != DIRECT && !targets.contains(&ip) {
-            targets.push(ip);
-        }
+    // Order matters on iOS 16.7: lockdownd's TCP listener accepts loopback
+    // connections and then resets them without a byte, so a "connected"
+    // 127.0.0.1 socket is a dead end. The Wi-Fi address answers a real
+    // lockdown request, so try the LAN addresses first and keep loopback as a
+    // fallback for OS versions where it does work.
+    let mut targets: Vec<Ipv4Addr> = local_ipv4_addresses();
+    if !targets.contains(&DIRECT) {
+        targets.push(DIRECT);
     }
     if !targets.contains(&PEER_IP) {
         targets.push(PEER_IP);
