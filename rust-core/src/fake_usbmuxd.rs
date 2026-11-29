@@ -465,7 +465,7 @@ fn local_ipv4_endpoints() -> Vec<(String, Ipv4Addr)> {
             let sin = unsafe { &*(addr as *const libc::sockaddr_in) };
             let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
             if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() {
-                let name = std::ffi::CStr::from_ptr(ifa.ifa_name)
+                let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }
                     .to_string_lossy()
                     .into_owned();
                 out.push((name, ip));
