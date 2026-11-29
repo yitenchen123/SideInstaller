@@ -392,7 +392,14 @@ async fn bridge_to_peer(mut client: TcpStream, port: u16) -> io::Result<()> {
     // 127.0.0.1 socket is a dead end. The Wi-Fi address answers a real
     // lockdown request, so try the LAN addresses first and keep loopback as a
     // fallback for OS versions where it does work.
-    let mut targets: Vec<Ipv4Addr> = local_ipv4_addresses();
+    // Wi-Fi first: lockdownd and its services are only on en0. The cellular
+    // address accepts no connection and costs a full timeout per service,
+    // which is enough to lose the short-lived StartService port.
+    let mut targets: Vec<Ipv4Addr> = local_ipv4_endpoints()
+        .into_iter()
+        .filter(|(name, _)| !name.starts_with("pdp"))
+        .map(|(_, ip)| ip)
+        .collect();
     if !targets.contains(&DIRECT) {
         targets.push(DIRECT);
     }
@@ -442,7 +449,7 @@ async fn bridge_to_peer(mut client: TcpStream, port: u16) -> io::Result<()> {
 /// The iPhone's own non-loopback IPv4 addresses (Wi-Fi, cellular, hot-spot).
 /// lockdownd and its services bind on these too, and the app sandbox allows
 /// them where it denies the localhost port.
-fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
+fn local_ipv4_endpoints() -> Vec<(String, Ipv4Addr)> {
     let mut out = Vec::new();
     let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
     // Safety: getifaddrs writes a linked list we walk read-only and free.
@@ -458,7 +465,10 @@ fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
             let sin = unsafe { &*(addr as *const libc::sockaddr_in) };
             let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
             if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() {
-                out.push(ip);
+                let name = std::ffi::CStr::from_ptr(ifa.ifa_name)
+                    .to_string_lossy()
+                    .into_owned();
+                out.push((name, ip));
             }
         }
         cur = unsafe { ifa.ifa_next };
