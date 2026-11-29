@@ -379,10 +379,26 @@ fn list_devices_body(udid: &str) -> Value {
 /// the path that works.
 async fn bridge_to_peer(mut client: TcpStream, port: u16) -> io::Result<()> {
     const DIRECT: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 1);
-    const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+    const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+
+    // 1. 127.0.0.1 — works when the sandbox lets the app talk to its own
+    //    lockdownd (jailbroken / unsandboxed installs).
+    // 2. This iPhone's own LAN address — the app sandbox denies the localhost
+    //    *port*, but lockdownd also listens on the Wi-Fi address, which the
+    //    sandbox allows. No VPN needed.
+    // 3. 10.7.0.1 — LocalDevVPN's mirror, for when 1 and 2 are both denied.
+    let mut targets: Vec<Ipv4Addr> = vec![DIRECT];
+    for ip in local_ipv4_addresses() {
+        if ip != DIRECT && !targets.contains(&ip) {
+            targets.push(ip);
+        }
+    }
+    if !targets.contains(&PEER_IP) {
+        targets.push(PEER_IP);
+    }
 
     let mut upstream = None;
-    for peer_ip in [DIRECT, PEER_IP] {
+    for peer_ip in targets {
         let peer = SocketAddr::V4(SocketAddrV4::new(peer_ip, port));
         match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(peer)).await {
             Ok(Ok(s)) => {
@@ -401,7 +417,7 @@ async fn bridge_to_peer(mut client: TcpStream, port: u16) -> io::Result<()> {
 
     let Some(mut upstream) = upstream else {
         tracing::error!(
-            "fake_usbmuxd: no route to port {port} (tried 127.0.0.1 and {PEER_IP}); is LocalDevVPN on?"
+            "fake_usbmuxd: no route to port {port} (tried 127.0.0.1, local LAN addresses and {PEER_IP})"
         );
         return Err(io::Error::new(
             io::ErrorKind::ConnectionRefused,
@@ -418,4 +434,32 @@ async fn bridge_to_peer(mut client: TcpStream, port: u16) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The iPhone's own non-loopback IPv4 addresses (Wi-Fi, cellular, hot-spot).
+/// lockdownd and its services bind on these too, and the app sandbox allows
+/// them where it denies the localhost port.
+fn local_ipv4_addresses() -> Vec<Ipv4Addr> {
+    let mut out = Vec::new();
+    let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
+    // Safety: getifaddrs writes a linked list we walk read-only and free.
+    let rc = unsafe { libc::getifaddrs(&mut ifap) };
+    if rc != 0 || ifap.is_null() {
+        return out;
+    }
+    let mut cur = ifap;
+    while !cur.is_null() {
+        let ifa = unsafe { &*cur };
+        let addr = ifa.ifa_addr;
+        if !addr.is_null() && unsafe { (*addr).sa_family as i32 } == libc::AF_INET {
+            let sin = unsafe { &*(addr as *const libc::sockaddr_in) };
+            let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+            if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() {
+                out.push(ip);
+            }
+        }
+        cur = unsafe { ifa.ifa_next };
+    }
+    unsafe { libc::freeifaddrs(ifap) };
+    out
 }
